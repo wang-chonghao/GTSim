@@ -1,6 +1,7 @@
 """Preserve the separately audited PPU 1.5 tuning columns when publishing ISSUE 16."""
 
 import json
+import math
 
 
 def add_tuning_columns(page, tuning):
@@ -39,6 +40,30 @@ function sortedCases(cs){if(!sortKey)return cs;return [...cs].sort((a,b)=>{const
     return page
 
 
+def add_a6_column(page, timings):
+    start = page.index('const DATA=') + len('const DATA=')
+    data, end = json.JSONDecoder().raw_decode(page[start:])
+    cases = [case for case in data['cases'] if case['backend'] == 'tilelang']
+    if len(cases) != len(timings) or {c['name'] for c in cases} != set(timings):
+        raise ValueError('A6 timings do not match the TileLang cases')
+    for case in cases:
+        value = timings[case['name']]
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError('Invalid A6 timing: ' + case['name'])
+        case['a6_optimized_us'] = value
+    packed = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    page = page[:start] + packed + page[start + end:]
+    if 'data-sort="a6_optimized_us"' in page:
+        return page
+    header = '<th class="num">A6寻优 / µs<button class="sort-btn" data-sort="a6_optimized_us" title="升序/降序">↕</button></th>'
+    cell = ' <td class="num value">${c.a6_optimized_us==null?"—":c.a6_optimized_us.toFixed(4)}</td>'
+    for anchor, addition in [('<th>实测状态</th>', header), (' <td><span class="badge ${c.hardware?', cell + '\n')]:
+        if page.count(anchor) != 1:
+            raise ValueError('Unexpected comparison page layout: ' + anchor)
+        page = page.replace(anchor, addition + anchor)
+    return page
+
+
 def update_comparisons(result):
     snapshot = result / 'DeepSeek-V4.1-PPU15-dsl-optimization.json'
     if not snapshot.exists():
@@ -46,4 +71,9 @@ def update_comparisons(result):
     tuning = json.loads(snapshot.read_text(encoding='utf-8'))['cases']
     for name in ('DeepSeek-V4.1-PPU15-tile-time-comparison.html', 'DeepSeek-V4.1-PPU17-tile-time-comparison.html'):
         path = result / name
-        path.write_text(add_tuning_columns(path.read_text(encoding='utf-8'), tuning), encoding='utf-8', newline='\n')
+        page = add_tuning_columns(path.read_text(encoding='utf-8'), tuning)
+        if name == 'DeepSeek-V4.1-PPU15-tile-time-comparison.html':
+            a6_path = result / 'DeepSeek-V4.1-A6-optimized.json'
+            if a6_path.exists():
+                page = add_a6_column(page, json.loads(a6_path.read_text(encoding='utf-8')))
+        path.write_text(page, encoding='utf-8', newline='\n')

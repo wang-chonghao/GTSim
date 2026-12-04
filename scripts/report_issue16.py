@@ -7,7 +7,6 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
-import re
 from gtsim_comparison_columns import update_comparisons
 
 
@@ -17,12 +16,6 @@ def read(path):
 
 def save(path, value):
     Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def embedded(html):
-    start = html.index("const DATA=") + len("const DATA=")
-    value, length = json.JSONDecoder().raw_decode(html[start:])
-    return value, start, start + length
 
 
 def publish(repo, receipts):
@@ -119,34 +112,6 @@ def publish(repo, receipts):
     data.update(issue16_note=note, scenario_note=note,
                 optimization17_metadata=dict(optimization["metadata"], source_file=names[0]))
     save(result / names[1], data)
-    html = original(names[2])
-    html = re.sub(r'<p class="intro">.*?</p>', '<p class="intro">' + note + "</p>", html, count=1, flags=re.S)
-    html = html.replace("1.5 预测 / µs", "1.5 历史预测 / µs")
-    html = html.replace("1.7 预测 / µs", "1.7 历史预测 / µs")
-    html = html.replace("1.7 预测提升", "历史 1.7 / 1.5 比较")
-    html = html.replace(
-        '<th class="num">1.7 优化后 / µs</th>',
-        '<th class="num">1.7 修正基线 / µs</th><th class="num">1.7 复核后最优 / µs</th>',
-    )
-    marker = '<td class="num value" title="${esc(c.optimization17_mode'
-    if marker not in html:
-        raise ValueError("Unrecognized historical comparison template")
-    html = html.replace(
-        marker,
-        "<td class=\"num value\">${c.ppu17_corrected_baseline_us==null?'—':fmt(c.ppu17_corrected_baseline_us)}</td>\n "
-        + marker,
-    )
-    html = html.replace("较原 1.7 −", "较修正基线 −")
-    for index in (2, 3):
-        selected = copy.deepcopy(data)
-        if index == 3:
-            selected["cases"] = [c for c in selected["cases"] if c["name"] in rows]
-            selected["intro_note"] = f"{len(selected['cases'])} 个 TileLang 用例 · ISSUE 16 复核结果"
-        _, start, end = embedded(html)
-        rendered = html[:start] + json.dumps(selected, ensure_ascii=False, separators=(",", ":")) + html[end:]
-        parsed, _, _ = embedded(rendered)
-        assert parsed == selected
-        (result / names[index]).write_text(rendered, encoding="utf-8")
     update_comparisons(result)
     manifest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in history.glob("*.gz")}
     save(history / "manifest.json", dict(issue=16, files=manifest, hardware_unchanged=True))

@@ -1,0 +1,65 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\control",
+  "factor": "bk",
+  "control_us": 44.91707786181177,
+  "candidates": [
+    {
+      "case": "bk_16",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r8\\bk_16",
+        "--bm",
+        "128",
+        "--bk",
+        "16",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2"
+      ],
+      "us": 45.511676511646264,
+      "residency": 2,
+      "cube_busy": 0.22721611212559192
+    },
+    {
+      "case": "bk_64",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r8\\bk_64",
+        "--bm",
+        "128",
+        "--bk",
+        "64",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2"
+      ],
+      "us": 45.6740558720861,
+      "residency": 2,
+      "cube_busy": 0.22640831859238986
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "useful_flops": 137438953472,
+  "peak_tflops": 415.3344,
+  "formula": "2*M*N*K / (kernel_seconds * full_device_FP16_cube_peak_FLOPs_per_second)",
+  "time_scope": "complete simulated kernel including final writeback",
+  "records": [
+    {
+      "l2_kib": 0,
+      "microseconds": 465.04483259848166,
+      "achieved_tflops": 295.5391477076456,
+      "mfu": 0.7115691541746738
+    },
+    {
+      "l2_kib": 16,
+      "microseconds": 468.0075987109976,
+      "achieved_tflops": 293.66820934219663,
+      "mfu": 0.7070644987320979
+    },
+    {
+      "l2_kib": 64,
+      "microseconds": 460.9881984039546,
+      "achieved_tflops": 298.1398524904645,
+      "mfu": 0.7178308671048305
+    },
+    {
+      "l2_kib": 128,
+      "microseconds": 448.2983945516727,
+      "achieved_tflops": 306.57917838284436,
+      "mfu": 0.7381502191555632
+    },
+    {
+      "l2_kib": 256,
+      "microseconds": 437.93553260562476,
+      "achieved_tflops": 313.83375688715415,
+      "mfu": 0.7556170567310441
+    },
+    {
+      "l2_kib": 512,
+      "microseconds": 418.40318757057935,
+      "achieved_tflops": 328.48447993435946,
+      "mfu": 0.7908915802167108
+    },
+    {
+      "l2_kib": 1024,
+      "microseconds": 402.44777230533066,
+      "achieved_tflops": 341.507551861232,
+      "mfu": 0.8222472105879792
+    },
+    {
+      "l2_kib": 1536,
+      "microseconds": 402.5004377278273,
+      "achieved_tflops": 341.46286709118283,
+      "mfu": 0.8221396231354369
+    },
+    {
+      "l2_kib": 2048,
+      "microseconds": 402.5352102412462,
+      "achieved_tflops": 341.4333702376756,
+      "mfu": 0.8220686036063366
+    },
+    {
+      "l2_kib": 4096,
+      "microseconds": 402.5352102412462,
+      "achieved_tflops": 341.4333702376756,
+      "mfu": 0.8220686036063366
+    }
+  ]
+}

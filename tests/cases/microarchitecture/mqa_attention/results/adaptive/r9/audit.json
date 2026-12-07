@@ -1,0 +1,34 @@
+{
+  "seed": 704,
+  "input_sha256": "61b649158df0dfe2d9a9455015a1ce378b999444e4d956c441fbe9a604b323ea",
+  "rtol": 0.001,
+  "atol": 0.0001,
+  "full_numeric": false,
+  "scope": "DSL numeric reconstruction and symbolic lifetime proof, not device execution",
+  "cases": [
+    {
+      "case": "row_groups_2",
+      "dsl_sha256": "93e561075b9b00c1458349a9c738a1182c6145bc998b28c38f396a3ab9905961",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "row_groups": 2,
+      "all_group_reuse_protected": true,
+      "group_local_lifetimes_checked": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 528,
+      "passed": true
+    }
+  ]
+}

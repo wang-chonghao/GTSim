@@ -72,6 +72,12 @@ if(BUILD_TESTING)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_basic.py $<TARGET_FILE:gtsim_region_cache>)
     add_test(NAME tile_region_model
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_model.py)
+    add_test(NAME tile_region_fixed_placement
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_fixed_placement.py)
+    add_test(NAME tile_region_l2_bypass
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_l2_bypass.py $<TARGET_FILE:gtsim_region_cache>)
+    add_test(NAME ce_l2_gemm_geometry
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cases/microarchitecture/ce_l2_gemm/check.py)
     add_test(NAME tile_region_aggregate
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_aggregate.py)
     add_test(NAME tile_region_samples

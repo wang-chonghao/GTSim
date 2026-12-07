@@ -1,0 +1,70 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r10\\reduce_lanes_8",
+  "factor": "q_slots",
+  "hypothesis": "Return to overlay winner; tune Q lookahead around four slots after softmax throughput changed.",
+  "control_us": 42.509246561948075,
+  "candidates": [
+    {
+      "case": "q_slots_2",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r17\\q_slots_2",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "2",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 44.168233187948665,
+      "residency": 2,
+      "cube_busy": 0.23412723233211488
+    },
+    {
+      "case": "q_slots_6",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r17\\q_slots_6",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "6",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 45.91006551136768,
+      "residency": 2,
+      "cube_busy": 0.22524442250541724
+    }
+  ]
+}

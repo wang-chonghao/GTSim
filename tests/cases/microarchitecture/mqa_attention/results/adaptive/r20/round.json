@@ -1,0 +1,70 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r10\\reduce_lanes_8",
+  "factor": "out_slots",
+  "hypothesis": "Retest output register reuse stalls versus residency with reduced softmax register footprint.",
+  "control_us": 42.509246561948075,
+  "candidates": [
+    {
+      "case": "out_slots_1",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r20\\out_slots_1",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "1",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 45.17526884348633,
+      "residency": 2,
+      "cube_busy": 0.22890812734554247
+    },
+    {
+      "case": "out_slots_3",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r20\\out_slots_3",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "3",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 49.677445501056106,
+      "residency": 1,
+      "cube_busy": 0.20816259952565483
+    }
+  ]
+}

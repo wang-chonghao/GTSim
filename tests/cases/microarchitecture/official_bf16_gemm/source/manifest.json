@@ -1,0 +1,37 @@
+{
+  "repository": "https://github.com/t-head/DeepGEMM-for-sail",
+  "commit": "5876d9b77cc134bf9fe399d72f7b4c6cba707d23",
+  "files": {
+    "csrc/jit_kernels/heuristics/adaptive_tile_selector.hpp": "0fe497e5c97ed4f8a1d95780e93c236c70d96dafd177a62440a16f228a559611",
+    "csrc/jit_kernels/impls/bf16_gemm.hpp": "b61666f47bcb2a5021811b5d4e2cb3c04923bf43c54ab558cdd406e76e789ac6",
+    "csrc/jit_kernels/heuristics/bf16_memory_policy.hpp": "702109644829767d64954696cc704ada6259c622e5102852837fcfecad7615d9",
+    "deep_gemm/include/deep_gemm/cute_free/mainloop/mainloop.cuh": "0851fc35457e03ac70a1fc630043f984baefc12fd5e890ec2cc686192aaafcbd",
+    "deep_gemm/include/deep_gemm/scheduler/densegemm_scheduler_cutlass3.cuh": "6462f07e8b29e15a67f637684dec7b426581780fe8f704e10a6f4e683e275adc",
+    "deep_gemm/include/deep_gemm/cute_free/mma/mma_atom.cuh": "d7e33c92d027e9024e136fd9f030012319d66fd3d4fd522d21f42783418540e5",
+    "deep_gemm/include/deep_gemm/cute_free/copy/tsm_s2r_atom.cuh": "b06ee65e95c7b8ccfd27e84b20c8c87f8d8e552b420f28874dbaa904a95de358",
+    "deep_gemm/include/deep_gemm/cute_free/kernel/gemm.cuh": "9e8890b9d9b64b2dd63a6c16ab5f14e7eb2e8cadaadd01d7dc9751642989452f",
+    "LICENSE": "314398808805f7aa1d4200564da189867d3c8ec37f686289d46e2ca8b308f20d",
+    "csrc/jit_kernels/heuristics/common_bf16.hpp": "a653934458e18da02c9cbeff14a065a416f412dcbf83bbea28bcfb2e133ebc99",
+    "deep_gemm/include/deep_gemm/cute_free/epilogue/epilogue.cuh": "8cfc6f8039227cc42a6fa1380e4ce42581f9e819d3c9733ea7dd4bcfb5ff833e"
+  },
+  "selector_result": {
+    "shape": [
+      4096,
+      4096,
+      4096
+    ],
+    "num_sms": 39,
+    "block": [
+      256,
+      256,
+      64
+    ],
+    "warp": [
+      64,
+      64,
+      64
+    ],
+    "stages": 4,
+    "external_lut": false
+  }
+}

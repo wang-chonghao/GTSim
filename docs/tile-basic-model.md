@@ -30,6 +30,14 @@ python3 scripts/gtsim_region.py tests/cases/alibaba_tilelang/gemm_splitk_4096/ir
 | 搬运延迟 | 数据到达固定增量，单位 cycle，不含字节服务，延迟等待不占用带宽 |
 | 计算吞吐 | Cube 为每 CU 聚合 FLOP/cycle；cost 表的 rate 为每 CU element-op/cycle，FLOP 数由每元素的 flops 字段转换 |
 
+### CE L2 零容量对照
+
+Tile 后端允许 `local_cache_bytes=0`，表示旁路 CE L2：不建立 L2 缓存实例，不查询/填充，不预约 L2 SRAM 读写服务，也不收取 `local_cache_latency_cycles`。正容量行为保持原有有效字节 LRU。
+
+KVD、LLC、HBM、TSM 仍按原路径建模；原来从 L2 进入的搬运直接进入 LLC，KVD miss 也直接访问 LLC。CE 分组及 NoC 仲裁不变，`local_cache_fabric_read_bytes_per_cycle` 仍是 CE 返回链路的限制，并不因其配置名包含 local_cache 而随 SRAM 一起删除。
+
+因此，0 与很小的正容量并非连续的性能极限：后者可能几乎不命中但仍有 L2 服务成本，前者移除了整个 L2 阶段。无 L2 的命中率应显示“不适用”，不能填成测得的 0% 命中率。
+
 例如 FP32 add 的 128 element-op/cycle 对应 128 FLOP/cycle，FP32 FMA 的同一元素速率
 对应 256 FLOP/cycle。两个操作仍竞争同一个 SIMD 资源。exp 竞争 SFU；显式 SHFL 保留
 独立的 CU 交换吞吐，没有把同一份交换再次记作 TSM 搬运。未知吞吐继续以具名假设标明。

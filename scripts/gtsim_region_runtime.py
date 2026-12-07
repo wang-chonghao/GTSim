@@ -6,7 +6,7 @@ physical resource they use. Latency timers hold no bandwidth or compute budget.
 """
 
 from dataclasses import dataclass, field
-from collections import defaultdict
+from collections import defaultdict, deque
 import heapq
 import math
 
@@ -219,6 +219,7 @@ class Simulator:
         event_strategy="components",
         cache_factory=None,
         admission_strategy="indexed",
+        cta_placement=None,
     ):
         from gtsim_region_events import ServiceEvents
 
@@ -239,6 +240,15 @@ class Simulator:
         self.next_cu = 0
         self.ctas = {}
         self.cu_counts = [0] * program.profile.count("cu_count")
+        self.placement_queues = None
+        self.admitted_placement = {} if cta_placement is not None else None
+        if cta_placement is not None:
+            require(len(cta_placement) == program.ctas, "fixed placement requires one CU per CTA")
+            require(all(type(cu) is int and 0 <= cu < len(self.cu_counts) for cu in cta_placement),
+                    "fixed placement contains invalid CU")
+            self.placement_queues = [deque() for _ in self.cu_counts]
+            for number, cu in enumerate(cta_placement):
+                self.placement_queues[cu].append(number)
         self.cu_budgets = [defaultdict(int) for _ in self.cu_counts]
         self.jobs = {}
         self.timers = []
@@ -373,36 +383,30 @@ class Simulator:
         changed = False
         count = len(self.cu_counts)
         while self.next_cta < self.program.ctas:
-            program = self.program.program_for(self.next_cta)
-            charge = dict(
-                warps=program.cta["warps"],
-                registers=program.register_budget["charged_bytes"],
-                tsm=program.cta["tsm_bytes"],
-            )
-            capacity = dict(
-                registers=self.program.profile.count("register_bytes_per_cu"),
-                tsm=self.program.profile.count("shared_bytes_per_cu"),
-            )
-            if self.program.profile.basic:
-                charge.pop("warps")
+            if self.placement_queues is None:
+                pending = [(self.next_cta, (self.next_cu + offset) % count) for offset in range(count)]
             else:
-                capacity["warps"] = self.program.profile.count("warp_slots_per_cu")
-            candidates = ((self.next_cu + offset) % count for offset in range(count))
-            chosen = next(
-                (
-                    cu
-                    for cu in candidates
-                    if (
-                        self.program.profile.basic
-                        or self.cu_counts[cu] < self.program.profile.count("max_blocks_per_cu")
-                    )
-                    and all(self.cu_budgets[cu][k] + n <= capacity[k] for k, n in charge.items())
-                ),
-                None,
-            )
-            if chosen is None:
+                # Each CU has its own FIFO: a full CU must not block another CU's queue.
+                pending = sorted((queue[0], cu) for cu, queue in enumerate(self.placement_queues) if queue)
+            selected = None
+            for number, cu in pending:
+                candidate = self.program.program_for(number)
+                charge = dict(registers=candidate.register_budget["charged_bytes"], tsm=candidate.cta["tsm_bytes"])
+                capacity = dict(registers=self.program.profile.count("register_bytes_per_cu"),
+                                tsm=self.program.profile.count("shared_bytes_per_cu"))
+                if not self.program.profile.basic:
+                    charge["warps"] = candidate.cta["warps"]
+                    capacity["warps"] = self.program.profile.count("warp_slots_per_cu")
+                if ((self.program.profile.basic or self.cu_counts[cu] < self.program.profile.count("max_blocks_per_cu"))
+                        and all(self.cu_budgets[cu][key] + amount <= capacity[key] for key, amount in charge.items())):
+                    selected = number, cu, candidate, charge
+                    break
+            if selected is None:
                 break
-            cta = CTA(self.next_cta, chosen, program)
+            number, chosen, program, charge = selected
+            cta = CTA(number, chosen, program)
+            if self.admitted_placement is not None:
+                self.admitted_placement[number] = chosen
             cta.charge = charge
             for key, amount in charge.items():
                 self.cu_budgets[chosen][key] += amount
@@ -410,6 +414,8 @@ class Simulator:
             self.dirty_ctas.add(cta.number)
             self.cu_counts[chosen] += 1
             self.next_cta += 1
+            if self.placement_queues is not None:
+                self.placement_queues[chosen].popleft()
             self.next_cu = (chosen + 1) % count
             self.emit("cta_admit", dict(cta=cta.number, cu=chosen))
             changed = True

@@ -1,0 +1,94 @@
+{
+  "heads": 64,
+  "chunk": 64,
+  "overlap": false,
+  "columns": 128,
+  "profile_sha256": "83caa0beaf5d0f5e3435e3d9e7b55d017cfd5f29a330749703543d1f0d6bbfa8",
+  "dsl_sha256": "4eb803c07118c65fd31532dda76e2ea38c8546a96f6c49cb20781d6f38d1f352",
+  "git_commit": "d92c950026b5032e9682b9cd3c40f087ad849b0f",
+  "source_sha256": {
+    "tests\\cases\\microarchitecture\\cv_attention\\run.py": "9a38bdab603c8175734fdad1d15c0e61d682b3250bb910cea424e217acf3bb74",
+    "scripts\\gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+    "scripts\\gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+    "scripts\\gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+    "scripts\\gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+    "scripts\\gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+    "scripts\\gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+    "scripts\\gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+    "scripts\\gtsim_region_memory.py": "8958265d4af5f8625b1e81dbd2af98f577bfa610b224434dbe34be46443a004f",
+    "scripts\\gtsim_region_model.py": "c801bf9b4e18bc6792f6c0ceb9e0f1f53bb4c0c4eb8b1c864a45da8eae3cefe2",
+    "scripts\\gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+    "scripts\\gtsim_region_parameters.py": "76425e68fc7a8204bfc55af4701ab02a9dca4efcc179b0268f3af6554a2bab7a",
+    "scripts\\gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+    "scripts\\gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+    "scripts\\gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+    "scripts\\gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+    "scripts\\gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+    "scripts\\gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01"
+  },
+  "audit": {
+    "cube_flops": 4294967296,
+    "output_bytes": 33554432,
+    "unique_output_coverage": true,
+    "all_global_ranges_in_bounds": true
+  },
+  "residency": 1,
+  "cta": {
+    "warps": 8,
+    "register_bytes": 215040,
+    "tsm_bytes": 212992,
+    "source": "Explicit non-overcommitted full tile buffers"
+  },
+  "summary": {
+    "ctas": 256,
+    "regions": 256,
+    "work": {
+      "requested_bytes:read": 50331648,
+      "logical_bytes:read": 50331648,
+      "bytes:TSM": 155189248,
+      "useful_elements": 34619392,
+      "executed_elements": 34619392,
+      "useful_flops": 4305469440,
+      "executed_flops": 4305469440,
+      "fragments": 524288,
+      "requested_bytes:write": 33554432,
+      "logical_bytes:write": 33554432
+    },
+    "physical_service_cycles": {
+      "cu:TSM": 1212416.0,
+      "cu:SIMD": 217088.0,
+      "cu:CUBE": 524288.0,
+      "cu:SHFL": 163840.0,
+      "cu:SFU": 131072.0
+    },
+    "resident_ctas_per_cu": 1,
+    "register_budget": {
+      "source": "explicit",
+      "requested_bytes": 215040,
+      "charged_bytes": 215040,
+      "capacity_bytes": 524288,
+      "capped": false,
+      "spill_modeled": false
+    },
+    "dependency_calibrations": {},
+    "templates": 1,
+    "operation_templates": 52,
+    "cost_sources": [
+      "cost.add.float32.*.0: user_rate_grain1_assumption",
+      "cost.cast.*.*.0: uncalibrated_conversion_fallback",
+      "cost.div.*.*.0: uncalibrated_div_fallback",
+      "cost.exp.float32.*.0: user_exp_rate_grain1_assumption",
+      "cost.fill.*.*.0: uncalibrated_legacy_fallback",
+      "cost.max.*.*.0: uncalibrated_legacy_fallback",
+      "cost.mul.float32.*.0: user_rate_grain1_assumption",
+      "cost.shuffle_xor.float32.*.0: verified_bfly_chain6_1300mhz",
+      "cost.sub.float32.*.0: user_rate_grain1_assumption",
+      "device.cfg explicit service; no cache lookup",
+      "effective-byte cache hierarchy",
+      "tile_peak.cube.float16.float32: user_fp16_peak"
+    ]
+  },
+  "microseconds": 65.82928337066116,
+  "host_seconds": 4.018085400108248,
+  "cube_busy": 0.15708793509216087
+}

@@ -1,0 +1,634 @@
+{
+  "seed": 704,
+  "input_sha256": "61b649158df0dfe2d9a9455015a1ce378b999444e4d956c441fbe9a604b323ea",
+  "rtol": 0.001,
+  "atol": 0.0001,
+  "full_numeric": false,
+  "scope": "DSL numeric reconstruction and symbolic lifetime proof, not device execution",
+  "cases": [
+    {
+      "case": "baseline",
+      "dsl_sha256": "81ad07566d4c9ca075ce8e7220d66c4c795a90c8dee30d366df271d030387df9",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 33554432,
+        "V": 33554432
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        128,
+        255
+      ],
+      "compared_elements": 98304,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 14,
+      "passed": true
+    },
+    {
+      "case": "m128_early",
+      "dsl_sha256": "aebf37a4cac9ec1b4626b33c673dbeb21849125da5a5f966d3b05676111ce368",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m128_late",
+      "dsl_sha256": "2442f77f38cf94774acef832d72a11853aa810a46e506e026925ac0bda2eb43f",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m128_ordered",
+      "dsl_sha256": "91bbeec69fdba1c37dce07f36383526144a8eba306203226069aad889df3dfcf",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m256_early",
+      "dsl_sha256": "9da2d636920ae0a734e1577819eb241fff1b858576dcb2f4e2ce7c068177f12e",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m256_k32",
+      "dsl_sha256": "28f58d4e5b9624ad7bf58acc9bc2527435492732edb01382c9936e9b97c5b042",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 200,
+      "passed": true
+    },
+    {
+      "case": "m256_late",
+      "dsl_sha256": "0e543ce78066d39b6ef4b9708f8d01f47b1e5942fab44ff4bdf9b9b87c388b9f",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m256_ordered",
+      "dsl_sha256": "ca8b515420c47cca2221262d8d4c6e841b1a2ee9677e8b46dd92385663225ae2",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m512_early",
+      "dsl_sha256": "5e86b536e168f4eb6882fb3d053e36ce4027a80053e69c82106128130e6125c2",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 4194304,
+        "V": 4194304
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        16,
+        31
+      ],
+      "compared_elements": 786432,
+      "max_abs": 5.5045347835402936e-06,
+      "timing_events": 112,
+      "passed": true
+    },
+    {
+      "case": "m512_ordered",
+      "dsl_sha256": "774e794a041cf7047729b5e0dc458ba656f03c9552422bd79419d3de1aec837b",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 4194304,
+        "V": 4194304
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        16,
+        31
+      ],
+      "compared_elements": 786432,
+      "max_abs": 5.5045347835402936e-06,
+      "timing_events": 112,
+      "passed": true
+    },
+    {
+      "case": "m64_early",
+      "dsl_sha256": "a233fc9957b736857c888fcdff4f06344db9da761a813107cf6475931e685062",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 33554432,
+        "V": 33554432
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        128,
+        255
+      ],
+      "compared_elements": 98304,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m64_k64",
+      "dsl_sha256": "b38bd99c27a232478df01227698fb4c2e9a8449a931b3e1449e4c6178ff64091",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 33554432,
+        "V": 33554432
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        128,
+        255
+      ],
+      "compared_elements": 98304,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 104,
+      "passed": true
+    },
+    {
+      "case": "m128_k128_pv256",
+      "dsl_sha256": "37deb7189ff9f6c6029c571167872efd0bda33cff730f4a00004ab91759e7c8c",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 52,
+      "passed": true
+    },
+    {
+      "case": "m256_k128",
+      "dsl_sha256": "bcd30354ff742a5a320cd78cfcd6e5055927ad39a5db2429393d25817fbc2f33",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 56,
+      "passed": true
+    },
+    {
+      "case": "m256_pv256",
+      "dsl_sha256": "20b08195270da9f7e6d58699e820ef6ff6d86e2b365d84a668a36ede828ece3d",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 100,
+      "passed": true
+    },
+    {
+      "case": "m128_k32_ordered",
+      "dsl_sha256": "a0d312902e6e0f137fa91400aebee76303d349503155aeeaf720949ec518a0bc",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 152,
+      "passed": true
+    },
+    {
+      "case": "m128_ordered",
+      "dsl_sha256": "59cd51fc098d9fc2fc6fb8779090016061668dd5014b2fb686870d39f5d8787f",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 88,
+      "passed": true
+    },
+    {
+      "case": "m128_pv64",
+      "dsl_sha256": "b6314f033f881813cf374d319f7a3e2aadafbea9d173aaf332b1794dc4621c70",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 112,
+      "passed": true
+    },
+    {
+      "case": "m128_stream",
+      "dsl_sha256": "8b372408020deb7d9aaf08a580721af46d5b7105797829a497ad658404801b81",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 88,
+      "passed": true
+    },
+    {
+      "case": "m256_k32_ordered",
+      "dsl_sha256": "8f02547803b166589780975f76b84f19ab064d8182e6f432eb55582ce23e8f4c",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 176,
+      "passed": true
+    },
+    {
+      "case": "m256_ordered",
+      "dsl_sha256": "68ec86ec7f256d33efe59da18f51af27e542d363a8e6f5370c057dae7f3a6212",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 112,
+      "passed": true
+    },
+    {
+      "case": "m256_stream",
+      "dsl_sha256": "78a6e45de3c47c4a3a1e43e5501b91533d4294d69cd6272292cc5c512a3d9bec",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 8388608,
+        "V": 8388608
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        32,
+        63
+      ],
+      "compared_elements": 393216,
+      "max_abs": 4.340472514741123e-06,
+      "timing_events": 112,
+      "passed": true
+    },
+    {
+      "case": "m64_pv64",
+      "dsl_sha256": "6de5d22a053a5eaa9a54b290e7a13df47c93b29f39c3d7134b504fb29594e60c",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 33554432,
+        "V": 33554432
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        128,
+        255
+      ],
+      "compared_elements": 98304,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 112,
+      "passed": true
+    },
+    {
+      "case": "m64_stream",
+      "dsl_sha256": "71383ce4c22c3aa5225757d82716636089593b2098a95f014425489cf3923ba6",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 33554432,
+        "V": 33554432
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        128,
+        255
+      ],
+      "compared_elements": 98304,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 88,
+      "passed": true
+    }
+  ]
+}

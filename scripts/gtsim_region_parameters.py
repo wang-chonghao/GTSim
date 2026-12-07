@@ -31,7 +31,7 @@ def describe(profile):
     ports = {}
     for port, (src, dst, key) in paths.items():
         rates, latency = p.port(port)
-        ports[port] = dict(source=src, destination=dst, bandwidths=[
+        ports[port] = dict(source=src, destination=dst, enabled=bool(rates), bandwidths=[
             dict(resource=r, value=value, unit="B/cycle") for r, value in rates],
             latency=dict(value=latency, unit="cycle", kind="incremental", excludes_service=True,
                          parameter=key, source=p.values["tile_latency_source"]),
@@ -57,7 +57,9 @@ def describe(profile):
                           "copy_command_interval_cycles", "copy_bytes_per_cycle", "load_store_width_bytes",
                           "load_store_batch_bytes", "startup_delay_cycles", "block_schedule_latency_cycles",
                           "cta_barrier_result_latency_cycles", "memory_concurrency_policy"}]
-    return dict(model=p.model, capacities={name: dict(value=p.count(key), unit="B", scope=scope, parameter=key,
+    if p.count("local_cache_bytes", 0) == 0:
+        ignored.extend(["local_cache_bytes_per_cycle", "local_cache_write_bytes_per_cycle", "local_cache_latency_cycles"])
+    return dict(model=p.model, capacities={name: dict(value=p.count(key, 0 if name == "L2" else 1), unit="B", scope=scope, parameter=key,
                                                     source="shared device profile; see parameter provenance document")
                                          for name, (key, scope) in capacities.items()},
                 paths=ports, peaks=peaks,
@@ -67,7 +69,9 @@ def describe(profile):
                               zero_write_cap_means="no additional CE write ceiling"),
                 clock_mhz=p.rate("core_frequency_mhz"), cache_initial_state="cold",
                 cache_policies=dict(replacement="effective-byte LRU", local_write="write-through",
-                                    llc_write="allocate-written-bytes", final_drain=True),
+                                    llc_write="allocate-written-bytes", final_drain=True,
+                                    l2_enabled=p.count("local_cache_bytes", 0) > 0,
+                                    zero_l2="bypass lookup/fill/SRAM service/latency; retain CE NoC limits"),
                 inactive_fields=sorted(ignored), inactive_subfields=["cube.*: II, L, operand-read",
                     "cost.*: tail", "region delay/drain overrides"],
                 assumptions=["Storage increments are explicit unmeasured assumptions, not summed hit measurements.",

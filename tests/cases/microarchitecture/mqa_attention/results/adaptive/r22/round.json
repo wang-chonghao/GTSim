@@ -1,0 +1,70 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r10\\reduce_lanes_8",
+  "factor": "reduce_lanes",
+  "hypothesis": "Explore remaining subgroup sizes with all local reduction operations charged; test less shuffle versus longer local reductions.",
+  "control_us": 42.509246561948075,
+  "candidates": [
+    {
+      "case": "reduce_lanes_2",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r22\\reduce_lanes_2",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "2"
+      ],
+      "us": 43.49425328456043,
+      "residency": 2,
+      "cube_busy": 0.23775522999873466
+    },
+    {
+      "case": "reduce_lanes_1",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r22\\reduce_lanes_1",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "1"
+      ],
+      "us": 43.445872773477284,
+      "residency": 2,
+      "cube_busy": 0.23801998977465177
+    }
+  ]
+}

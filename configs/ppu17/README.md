@@ -1,51 +1,40 @@
-# PPU 1.7 参数探索配置
+# PPU 1.7：80 CU 探索配置
 
-2026-12-02 用户提供部分1.7规格；未提供项按要求沿用当前PPU 1.5 tile配置。配置用于 **basic tile** 微架构探索，不表示已校准1.7硬件或实现1.7编译器/ISA支持。1.5原配置未修改。
+2026-12-06 按用户要求改为 80 CU、20 CE、4 CU/CE，频率仍为 1.3 GHz。
+用于 basic tile，拓扑是探索假设；arch=ppu15 仅表示兼容现有 IR/模型。
 
-| 参数 | 用户提供的整卡值 | 配置落点 |
-| --- | ---: | --- |
-| HBM容量 | 216 GiB | `dram_size_bytes=231928233984` |
-| HBM带宽 | 6.0 TB/s | `dram_bandwidth_gbps=6000`，继承读写共享预算 |
-| Cube FP16 | 850 TFLOP/s | `tile_peak.cube.float16.float32=16765.2859960552` FLOP/CU/cycle |
-| Cube FP8 | 2550 TFLOP/s | `tile_peak.cube.float8_e4m3.float32=50295.8579881657` |
-| Cube FP4 | 5100 TFLOP/s | `tile_peak.cube.float4_e2m1fn.float32=100591.715976331` |
-| Vector FP16 | 53 TFLOP/s，按FMA计2 FLOPs | FP16 add/sub/mul/fma吞吐均设523 element-ops/CU/cycle |
+| 组件 | 单 CU 每周期 | 整卡实际峰值 |
+|---|---:|---:|
+| Cube FP16/BF16 | 8192 FLOP（保持1.5） | 851.968 TFLOP/s |
+| Cube FP8 | 24519.2307692308 FLOP | 2550 TFLOP/s |
+| Cube FP4 | 49038.4615384615 FLOP | 5100 TFLOP/s |
+| Vector FP16/BF16 | 256 元素 | 53.248 TFLOP/s FMA |
+| Vector FP32/TF32 | 128 元素 | 26.624 TFLOP/s FMA |
+| Vector FP64 | 32 元素 | 6.656 TFLOP/s FMA |
 
-## 换算与继承
+FP16 Cube 与 Vector 保持原单 CU 能力，分别比提供的约850、53 TFLOP/s
+高0.23%、0.47%，不为消除规格舍入差异而改变单核。BF16 Vector 继续采用
+此前约定的 FP16 同吞吐假设（1.5 原文件 BF16 fallback 并非256）。
+FP8/FP4 的单 CU 吞吐提高约49.65%，以精确匹配整卡峰值。
+FP32/TF32 Cube 保持4096 FLOP/CU/cycle。分型保持1.5，basic模型按
+2*m*n*k/peak 得到有效II，低精度约0.668223周期；不表示单指令完成延迟。
 
-- 暂继承39 CU、1300 MHz，Cube每CU每周期峰值 = 整卡FLOP/s ÷ (39 × 1.3e9)。以后更新CU数或频率时须重新换算，不能保留此处派生速率。
-- Cube最小分型继续用1.5的(M,N,K)：FP16=(16,16,16)、FP8=(16,16,32)、FP4=(16,16,64)。basic模式自动计算等效II=`2*m*n*k/peak`，分别约0.488629和0.325753、0.325753 cycle；可以小于1，表示CU汇总吞吐，不表示一条指令在不到一周期内完成。tile工作量仍按各维向上取整，分型本身不是已确认的1.7 ISA参数。
-- Vector 53 TFLOP/s按先前FMA规格口径换算为522.682445759369 element-ops/CU/cycle。当前解析器要求整数，取523，对应53.0322 TFLOP/s（高0.06075%）。add/sub/mul采用相同元素吞吐，因此各自FLOP峰值是FMA的一半。256元素逻辑padding粒度不变，不因吞吐提高就扩大padding宽度。
-- 按用户后续要求，Vector其他浮点精度由FP16换算：BF16暂按FP16同吞吐，FP32/TF32按一半，FP64按八分之一（沿用1.5中FP16:FP32:FP64=256:128:32）。仅调整add/sub/mul/fma，SFU、cast、整数及FP8/FP4向量fallback仍保留原值；低位存储类型不等于存在对应的原生向量FMA。Cube BF16/FP32等未在本次向量调整中改变。
-- LLC/L2/KVD/TSM容量、带宽、增量搬运延迟、缓存策略、CU/CE拓扑、寄存器容量均原样继承。LLC仍为2048 B/cycle整卡（2.6624 TB/s），可能先于6 TB/s HBM成为瓶颈；不能据此承诺算子速度翻倍。
-- `arch=ppu15`是现有模型和输入IR的兼容选择，`name`标识PPU 1.7情景。legacy/warp模式会使用旧Cube II字段，**不要用此配置宣称warp级1.7预测已适配**。
+## 存储和互连
 
-`provenance.json`保存基础配置SHA256、用户原始规格和完整修改键清单；清单外的键均与基础配置一致。
+HBM仍216 GiB、6000 GB/s。每 CU 的 TSM/KVD/寄存器容量、带宽与延迟不变，
+实例数随CU增加；L2保持每CE 1.5 MiB及原服务率，现在共20个实例。
+全卡 LLC仍32 MiB、2048 B/cycle（2.6624 TB/s），没有按核数自动扩容或提速。
+SFU、转换、整数等未知参数保留原单核值。
 
-## Vector dtype派生值（FMA口径）
+## 历史结果及使用
 
-以下均为临时建模假设，不是实测。add/sub/mul的元素吞吐与同dtype FMA相同，FLOP/s为FMA的一半。保留原逻辑padding粒度及延迟字段。
-
-| dtype | 相对FP16 | 目标TFLOP/s | 整数元素/CU/cycle | 配置实际TFLOP/s |
-| --- | ---: | ---: | ---: | ---: |
-| FP16 / BF16 | 1 | 53 | 523 | 53.0322 |
-| FP32 / TF32 | 1/2 | 26.5 | 261 | 26.4654 |
-| FP64 | 1/8 | 6.625 | 65 | 6.5910 |
-
-实际值与目标的差异来自当前速率字段的整数约束，最大约0.514%。`provenance.json`逐项记录目标值和配置实际值。
-
-## 运行
-
-需要含`gtsim_region.py`的tile分支；目前主线独立的warp入口不能代替它。在tile仓根目录执行：
+旧39 CU配置、README及来源记录保留在 history/39cu-20261202/。
+已有HTML和仿真结果没有重跑，仍对应其归档profile，不代表新80 CU配置。
+provenance.json 记录当前文件哈希、相对1.5的完整修改键及整卡算力。
+本配置仍仅供 basic tile；legacy/warp 的原Cube II未按1.7调整。
 
 ```powershell
-python scripts/gtsim_region.py workloads/regions/elementwise.json --model basic --profile configs/ppu17/device.cfg --report build/ppu17-elementwise.json
+python scripts/gtsim_region.py workloads/regions/elementwise.json --model basic --profile configs/ppu17/device.cfg --report build/ppu17-80cu-elementwise.json
 ```
 
-TileLang双层IR用例同样显式传入`--profile`：
-
-```powershell
-python scripts/gtsim_region.py PATH_TO_CASE/bundle.json --inputs PATH_TO_CASE/tile_inputs.json --model basic --profile configs/ppu17/device.cfg --report build/ppu17-case.json --trace build/ppu17-case.jsonl --trace-cta 0
-```
-
-输出目录应预先创建。已有49个1.5结果没有重跑或替换；使用独立输出路径保留对照。批量`run_gtsim.py`也支持`--profile`，并将其传递给并行构图worker和最终模拟；省略该参数仍默认1.5。具体批量命令见`tests/cases/deepseek_v41/batch_20261202/README.md`第7节，不要仅改页面名称。
+使用TileLang bundle时同样显式传入 --profile configs/ppu17/device.cfg。

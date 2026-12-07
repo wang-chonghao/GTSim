@@ -1,0 +1,11 @@
+{
+  "hashes": {
+    "adaptive.py": "42bd2354ed30cd14d8e452e71c215942b2ba7a0b8e8ba8bc064533b47a6c840f",
+    "check.py": "75ae0b41325e0de7f55e2d8b3f0769636519df08e23815ece325cf1cf44ac342",
+    "publish.py": "08f3c1e0f34b287448a48939004f329fa2b4e30ecc9b9a883b24a1c85ac34293",
+    "replay.py": "f5415fe1757ba788a811c6a61b11f7d53de45dc4a3bf2e181d41ae02573f2fba",
+    "run.py": "278e7a737a00188b483af4fc44839caf6182c9fbc6a5efd34026f10c0d5d10d8",
+    "sweep.py": "000a7c77908b06a06a6bd194dfd830555ab2769b8f0acec92eafe60b170d98cf"
+  },
+  "note": "Tracked patch includes existing worktree changes; simulator/profile unchanged by this experiment."
+}

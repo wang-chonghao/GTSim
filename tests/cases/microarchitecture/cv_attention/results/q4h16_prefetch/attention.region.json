@@ -1,0 +1,3610 @@
+{
+  "schema": "gtsim.region.v2",
+  "arch": "ppu15",
+  "memory_model": "effective-byte-hierarchy",
+  "request_quantum_bytes": 16384,
+  "grid": [
+    4,
+    64,
+    1
+  ],
+  "lanes": 1,
+  "provenance": "Handwritten DeepSeek-width window attention; FP16 inputs/probability, FP32 softmax/output",
+  "assumptions": [
+    "Model H=64,D=512,W=128; experiment chooses 256 queries with full rolling windows.",
+    "No gather/sink/online softmax or quantization scales. K and V alias the same latent KV.",
+    "Score stays in registers for Vector; probability stages through TSM for PV.",
+    "TSM operand reads fully charged; current shared 128 B/cycle/CU profile unchanged.",
+    "32 lanes per row; local and butterfly reductions explicitly charged. No physical layout certification.",
+    "Normalized FP32 probabilities rounded once to FP16 before PV; row reciprocal then multiplication.",
+    "Cold cache, final writeback included; hand DSL, not compiler-exported executable.",
+    "4 queries per CTA; distinct Q/P/register slots; 131 shared KV rows retained. Prefetch=True."
+  ],
+  "cta": {
+    "warps": 8,
+    "register_bytes": 215040,
+    "tsm_bytes": 216064,
+    "source": "Explicit non-overcommitted full tile buffers"
+  },
+  "allocations": {
+    "Q": {
+      "storage": "global",
+      "bytes": 16777216,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "KV": {
+      "storage": "global",
+      "bytes": 392192,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "O": {
+      "storage": "global",
+      "bytes": 33554432,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "shared": {
+      "storage": "tsm",
+      "bytes": 216064,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "registers": {
+      "storage": "register",
+      "bytes": 215040,
+      "slots": 1,
+      "lane_stride": 0
+    }
+  },
+  "views": {
+    "Q": {
+      "allocation": "Q",
+      "offset": 0,
+      "shape": [
+        16384
+      ],
+      "dtype": "uint8",
+      "ranges": [
+        [
+          0,
+          16384
+        ],
+        [
+          65536,
+          81920
+        ],
+        [
+          131072,
+          147456
+        ],
+        [
+          196608,
+          212992
+        ]
+      ],
+      "shift": [
+        16384,
+        262144,
+        0,
+        0,
+        0
+      ]
+    },
+    "KV": {
+      "allocation": "KV",
+      "offset": 0,
+      "shape": [
+        131072
+      ],
+      "dtype": "uint8",
+      "ranges": [
+        [
+          0,
+          134144
+        ]
+      ],
+      "shift": [
+        0,
+        4096,
+        0,
+        0,
+        0
+      ]
+    },
+    "O": {
+      "allocation": "O",
+      "offset": 0,
+      "shape": [
+        32768
+      ],
+      "dtype": "uint8",
+      "ranges": [
+        [
+          0,
+          32768
+        ],
+        [
+          131072,
+          163840
+        ],
+        [
+          262144,
+          294912
+        ],
+        [
+          393216,
+          425984
+        ]
+      ],
+      "shift": [
+        32768,
+        524288,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "templates": [
+    {
+      "id": "attention",
+      "view": "O",
+      "chunks": 1,
+      "execution": "dag",
+      "operations": [
+        {
+          "id": "t0_load_q",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "Q",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              0,
+              16384
+            ]
+          ],
+          "shift": [
+            16384,
+            262144,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t0_load_kv",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "KV",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              0,
+              131072
+            ]
+          ],
+          "shift": [
+            0,
+            4096,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t0_stage_q",
+          "kind": "port",
+          "depends": [
+            "t0_load_q"
+          ],
+          "port": "TSM",
+          "bytes": 16384
+        },
+        {
+          "id": "t0_stage_kv",
+          "kind": "port",
+          "depends": [
+            "t0_load_kv"
+          ],
+          "port": "TSM",
+          "bytes": 131072
+        },
+        {
+          "id": "t0_h0_qk_read",
+          "kind": "port",
+          "depends": [
+            "t0_stage_q",
+            "t0_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 147456
+        },
+        {
+          "id": "t0_h0_qk_clear",
+          "kind": "vector",
+          "depends": [
+            "t0_stage_q",
+            "t0_stage_kv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_qk",
+          "kind": "cube",
+          "depends": [
+            "t0_h0_qk_read",
+            "t0_h0_qk_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            512
+          ]
+        },
+        {
+          "id": "t0_h0_scale",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_qk"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_max_local",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_scale"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t0_h0_max_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_combine0",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_shuffle0"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_combine1",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_shuffle1"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_combine2",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_shuffle2"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_combine3",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_shuffle3"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_max_combine4",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_shuffle4"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_subtract",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_max_combine4"
+          ],
+          "op": "sub",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_exp",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_subtract"
+          ],
+          "op": "exp",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_sum_local",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_exp"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t0_h0_sum_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_combine0",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_shuffle0"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_combine1",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_shuffle1"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_combine2",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_shuffle2"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_combine3",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_shuffle3"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_sum_combine4",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_shuffle4"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t0_h0_reciprocal",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_sum_combine4"
+          ],
+          "op": "div",
+          "dtype": "float32",
+          "elements": 16
+        },
+        {
+          "id": "t0_h0_normalize",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_exp",
+            "t0_h0_reciprocal"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_cast",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_normalize"
+          ],
+          "op": "cast",
+          "dtype": "float32",
+          "elements": 2048,
+          "output_dtype": "float16"
+        },
+        {
+          "id": "t0_h0_prob_write",
+          "kind": "port",
+          "depends": [
+            "t0_h0_cast"
+          ],
+          "port": "TSM",
+          "bytes": 4096
+        },
+        {
+          "id": "t0_h0_v0_pv_read",
+          "kind": "port",
+          "depends": [
+            "t0_h0_prob_write"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t0_h0_v0_clear",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_prob_write"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_v0_pv",
+          "kind": "cube",
+          "depends": [
+            "t0_h0_v0_pv_read",
+            "t0_h0_v0_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t0_h0_v0_store",
+          "kind": "memory",
+          "depends": [
+            "t0_h0_v0_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              0,
+              512
+            ],
+            [
+              2048,
+              2560
+            ],
+            [
+              4096,
+              4608
+            ],
+            [
+              6144,
+              6656
+            ],
+            [
+              8192,
+              8704
+            ],
+            [
+              10240,
+              10752
+            ],
+            [
+              12288,
+              12800
+            ],
+            [
+              14336,
+              14848
+            ],
+            [
+              16384,
+              16896
+            ],
+            [
+              18432,
+              18944
+            ],
+            [
+              20480,
+              20992
+            ],
+            [
+              22528,
+              23040
+            ],
+            [
+              24576,
+              25088
+            ],
+            [
+              26624,
+              27136
+            ],
+            [
+              28672,
+              29184
+            ],
+            [
+              30720,
+              31232
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t0_h0_v128_pv_read",
+          "kind": "port",
+          "depends": [
+            "t0_h0_prob_write",
+            "t0_h0_v0_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t0_h0_v128_clear",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_prob_write",
+            "t0_h0_v0_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_v128_pv",
+          "kind": "cube",
+          "depends": [
+            "t0_h0_v128_pv_read",
+            "t0_h0_v128_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t0_h0_v128_store",
+          "kind": "memory",
+          "depends": [
+            "t0_h0_v128_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              512,
+              1024
+            ],
+            [
+              2560,
+              3072
+            ],
+            [
+              4608,
+              5120
+            ],
+            [
+              6656,
+              7168
+            ],
+            [
+              8704,
+              9216
+            ],
+            [
+              10752,
+              11264
+            ],
+            [
+              12800,
+              13312
+            ],
+            [
+              14848,
+              15360
+            ],
+            [
+              16896,
+              17408
+            ],
+            [
+              18944,
+              19456
+            ],
+            [
+              20992,
+              21504
+            ],
+            [
+              23040,
+              23552
+            ],
+            [
+              25088,
+              25600
+            ],
+            [
+              27136,
+              27648
+            ],
+            [
+              29184,
+              29696
+            ],
+            [
+              31232,
+              31744
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t0_h0_v256_pv_read",
+          "kind": "port",
+          "depends": [
+            "t0_h0_prob_write",
+            "t0_h0_v128_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t0_h0_v256_clear",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_prob_write",
+            "t0_h0_v128_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_v256_pv",
+          "kind": "cube",
+          "depends": [
+            "t0_h0_v256_pv_read",
+            "t0_h0_v256_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t0_h0_v256_store",
+          "kind": "memory",
+          "depends": [
+            "t0_h0_v256_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              1024,
+              1536
+            ],
+            [
+              3072,
+              3584
+            ],
+            [
+              5120,
+              5632
+            ],
+            [
+              7168,
+              7680
+            ],
+            [
+              9216,
+              9728
+            ],
+            [
+              11264,
+              11776
+            ],
+            [
+              13312,
+              13824
+            ],
+            [
+              15360,
+              15872
+            ],
+            [
+              17408,
+              17920
+            ],
+            [
+              19456,
+              19968
+            ],
+            [
+              21504,
+              22016
+            ],
+            [
+              23552,
+              24064
+            ],
+            [
+              25600,
+              26112
+            ],
+            [
+              27648,
+              28160
+            ],
+            [
+              29696,
+              30208
+            ],
+            [
+              31744,
+              32256
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t0_h0_v384_pv_read",
+          "kind": "port",
+          "depends": [
+            "t0_h0_prob_write",
+            "t0_h0_v256_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t0_h0_v384_clear",
+          "kind": "vector",
+          "depends": [
+            "t0_h0_prob_write",
+            "t0_h0_v256_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t0_h0_v384_pv",
+          "kind": "cube",
+          "depends": [
+            "t0_h0_v384_pv_read",
+            "t0_h0_v384_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t0_h0_v384_store",
+          "kind": "memory",
+          "depends": [
+            "t0_h0_v384_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              1536,
+              2048
+            ],
+            [
+              3584,
+              4096
+            ],
+            [
+              5632,
+              6144
+            ],
+            [
+              7680,
+              8192
+            ],
+            [
+              9728,
+              10240
+            ],
+            [
+              11776,
+              12288
+            ],
+            [
+              13824,
+              14336
+            ],
+            [
+              15872,
+              16384
+            ],
+            [
+              17920,
+              18432
+            ],
+            [
+              19968,
+              20480
+            ],
+            [
+              22016,
+              22528
+            ],
+            [
+              24064,
+              24576
+            ],
+            [
+              26112,
+              26624
+            ],
+            [
+              28160,
+              28672
+            ],
+            [
+              30208,
+              30720
+            ],
+            [
+              32256,
+              32768
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t1_load_q",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "Q",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              65536,
+              81920
+            ]
+          ],
+          "shift": [
+            16384,
+            262144,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t1_load_kv",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "KV",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              131072,
+              132096
+            ]
+          ],
+          "shift": [
+            0,
+            4096,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t1_stage_q",
+          "kind": "port",
+          "depends": [
+            "t1_load_q"
+          ],
+          "port": "TSM",
+          "bytes": 16384
+        },
+        {
+          "id": "t1_stage_kv",
+          "kind": "port",
+          "depends": [
+            "t1_load_kv",
+            "t0_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 1024
+        },
+        {
+          "id": "t1_h0_qk_read",
+          "kind": "port",
+          "depends": [
+            "t1_stage_q",
+            "t1_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 147456
+        },
+        {
+          "id": "t1_h0_qk_clear",
+          "kind": "vector",
+          "depends": [
+            "t1_stage_q",
+            "t1_stage_kv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_qk",
+          "kind": "cube",
+          "depends": [
+            "t1_h0_qk_read",
+            "t1_h0_qk_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            512
+          ]
+        },
+        {
+          "id": "t1_h0_scale",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_qk"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_max_local",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_scale"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t1_h0_max_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_combine0",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_shuffle0"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_combine1",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_shuffle1"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_combine2",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_shuffle2"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_combine3",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_shuffle3"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_max_combine4",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_shuffle4"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_subtract",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_max_combine4"
+          ],
+          "op": "sub",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_exp",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_subtract"
+          ],
+          "op": "exp",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_sum_local",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_exp"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t1_h0_sum_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_combine0",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_shuffle0"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_combine1",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_shuffle1"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_combine2",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_shuffle2"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_combine3",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_shuffle3"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_sum_combine4",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_shuffle4"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t1_h0_reciprocal",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_sum_combine4"
+          ],
+          "op": "div",
+          "dtype": "float32",
+          "elements": 16
+        },
+        {
+          "id": "t1_h0_normalize",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_exp",
+            "t1_h0_reciprocal"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_cast",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_normalize"
+          ],
+          "op": "cast",
+          "dtype": "float32",
+          "elements": 2048,
+          "output_dtype": "float16"
+        },
+        {
+          "id": "t1_h0_prob_write",
+          "kind": "port",
+          "depends": [
+            "t1_h0_cast"
+          ],
+          "port": "TSM",
+          "bytes": 4096
+        },
+        {
+          "id": "t1_h0_v0_pv_read",
+          "kind": "port",
+          "depends": [
+            "t1_h0_prob_write"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t1_h0_v0_clear",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_prob_write"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_v0_pv",
+          "kind": "cube",
+          "depends": [
+            "t1_h0_v0_pv_read",
+            "t1_h0_v0_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t1_h0_v0_store",
+          "kind": "memory",
+          "depends": [
+            "t1_h0_v0_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              131072,
+              131584
+            ],
+            [
+              133120,
+              133632
+            ],
+            [
+              135168,
+              135680
+            ],
+            [
+              137216,
+              137728
+            ],
+            [
+              139264,
+              139776
+            ],
+            [
+              141312,
+              141824
+            ],
+            [
+              143360,
+              143872
+            ],
+            [
+              145408,
+              145920
+            ],
+            [
+              147456,
+              147968
+            ],
+            [
+              149504,
+              150016
+            ],
+            [
+              151552,
+              152064
+            ],
+            [
+              153600,
+              154112
+            ],
+            [
+              155648,
+              156160
+            ],
+            [
+              157696,
+              158208
+            ],
+            [
+              159744,
+              160256
+            ],
+            [
+              161792,
+              162304
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t1_h0_v128_pv_read",
+          "kind": "port",
+          "depends": [
+            "t1_h0_prob_write",
+            "t1_h0_v0_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t1_h0_v128_clear",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_prob_write",
+            "t1_h0_v0_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_v128_pv",
+          "kind": "cube",
+          "depends": [
+            "t1_h0_v128_pv_read",
+            "t1_h0_v128_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t1_h0_v128_store",
+          "kind": "memory",
+          "depends": [
+            "t1_h0_v128_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              131584,
+              132096
+            ],
+            [
+              133632,
+              134144
+            ],
+            [
+              135680,
+              136192
+            ],
+            [
+              137728,
+              138240
+            ],
+            [
+              139776,
+              140288
+            ],
+            [
+              141824,
+              142336
+            ],
+            [
+              143872,
+              144384
+            ],
+            [
+              145920,
+              146432
+            ],
+            [
+              147968,
+              148480
+            ],
+            [
+              150016,
+              150528
+            ],
+            [
+              152064,
+              152576
+            ],
+            [
+              154112,
+              154624
+            ],
+            [
+              156160,
+              156672
+            ],
+            [
+              158208,
+              158720
+            ],
+            [
+              160256,
+              160768
+            ],
+            [
+              162304,
+              162816
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t1_h0_v256_pv_read",
+          "kind": "port",
+          "depends": [
+            "t1_h0_prob_write",
+            "t1_h0_v128_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t1_h0_v256_clear",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_prob_write",
+            "t1_h0_v128_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_v256_pv",
+          "kind": "cube",
+          "depends": [
+            "t1_h0_v256_pv_read",
+            "t1_h0_v256_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t1_h0_v256_store",
+          "kind": "memory",
+          "depends": [
+            "t1_h0_v256_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              132096,
+              132608
+            ],
+            [
+              134144,
+              134656
+            ],
+            [
+              136192,
+              136704
+            ],
+            [
+              138240,
+              138752
+            ],
+            [
+              140288,
+              140800
+            ],
+            [
+              142336,
+              142848
+            ],
+            [
+              144384,
+              144896
+            ],
+            [
+              146432,
+              146944
+            ],
+            [
+              148480,
+              148992
+            ],
+            [
+              150528,
+              151040
+            ],
+            [
+              152576,
+              153088
+            ],
+            [
+              154624,
+              155136
+            ],
+            [
+              156672,
+              157184
+            ],
+            [
+              158720,
+              159232
+            ],
+            [
+              160768,
+              161280
+            ],
+            [
+              162816,
+              163328
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t1_h0_v384_pv_read",
+          "kind": "port",
+          "depends": [
+            "t1_h0_prob_write",
+            "t1_h0_v256_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t1_h0_v384_clear",
+          "kind": "vector",
+          "depends": [
+            "t1_h0_prob_write",
+            "t1_h0_v256_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t1_h0_v384_pv",
+          "kind": "cube",
+          "depends": [
+            "t1_h0_v384_pv_read",
+            "t1_h0_v384_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t1_h0_v384_store",
+          "kind": "memory",
+          "depends": [
+            "t1_h0_v384_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              132608,
+              133120
+            ],
+            [
+              134656,
+              135168
+            ],
+            [
+              136704,
+              137216
+            ],
+            [
+              138752,
+              139264
+            ],
+            [
+              140800,
+              141312
+            ],
+            [
+              142848,
+              143360
+            ],
+            [
+              144896,
+              145408
+            ],
+            [
+              146944,
+              147456
+            ],
+            [
+              148992,
+              149504
+            ],
+            [
+              151040,
+              151552
+            ],
+            [
+              153088,
+              153600
+            ],
+            [
+              155136,
+              155648
+            ],
+            [
+              157184,
+              157696
+            ],
+            [
+              159232,
+              159744
+            ],
+            [
+              161280,
+              161792
+            ],
+            [
+              163328,
+              163840
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t2_load_q",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "Q",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              131072,
+              147456
+            ]
+          ],
+          "shift": [
+            16384,
+            262144,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t2_load_kv",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "KV",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              132096,
+              133120
+            ]
+          ],
+          "shift": [
+            0,
+            4096,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t2_stage_q",
+          "kind": "port",
+          "depends": [
+            "t2_load_q"
+          ],
+          "port": "TSM",
+          "bytes": 16384
+        },
+        {
+          "id": "t2_stage_kv",
+          "kind": "port",
+          "depends": [
+            "t2_load_kv",
+            "t1_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 1024
+        },
+        {
+          "id": "t2_h0_qk_read",
+          "kind": "port",
+          "depends": [
+            "t2_stage_q",
+            "t2_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 147456
+        },
+        {
+          "id": "t2_h0_qk_clear",
+          "kind": "vector",
+          "depends": [
+            "t2_stage_q",
+            "t2_stage_kv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_qk",
+          "kind": "cube",
+          "depends": [
+            "t2_h0_qk_read",
+            "t2_h0_qk_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            512
+          ]
+        },
+        {
+          "id": "t2_h0_scale",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_qk"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_max_local",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_scale"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t2_h0_max_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_combine0",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_shuffle0"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_combine1",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_shuffle1"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_combine2",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_shuffle2"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_combine3",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_shuffle3"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_max_combine4",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_shuffle4"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_subtract",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_max_combine4"
+          ],
+          "op": "sub",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_exp",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_subtract"
+          ],
+          "op": "exp",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_sum_local",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_exp"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t2_h0_sum_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_combine0",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_shuffle0"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_combine1",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_shuffle1"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_combine2",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_shuffle2"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_combine3",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_shuffle3"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_sum_combine4",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_shuffle4"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t2_h0_reciprocal",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_sum_combine4"
+          ],
+          "op": "div",
+          "dtype": "float32",
+          "elements": 16
+        },
+        {
+          "id": "t2_h0_normalize",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_exp",
+            "t2_h0_reciprocal"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_cast",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_normalize"
+          ],
+          "op": "cast",
+          "dtype": "float32",
+          "elements": 2048,
+          "output_dtype": "float16"
+        },
+        {
+          "id": "t2_h0_prob_write",
+          "kind": "port",
+          "depends": [
+            "t2_h0_cast"
+          ],
+          "port": "TSM",
+          "bytes": 4096
+        },
+        {
+          "id": "t2_h0_v0_pv_read",
+          "kind": "port",
+          "depends": [
+            "t2_h0_prob_write"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t2_h0_v0_clear",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_prob_write"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_v0_pv",
+          "kind": "cube",
+          "depends": [
+            "t2_h0_v0_pv_read",
+            "t2_h0_v0_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t2_h0_v0_store",
+          "kind": "memory",
+          "depends": [
+            "t2_h0_v0_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              262144,
+              262656
+            ],
+            [
+              264192,
+              264704
+            ],
+            [
+              266240,
+              266752
+            ],
+            [
+              268288,
+              268800
+            ],
+            [
+              270336,
+              270848
+            ],
+            [
+              272384,
+              272896
+            ],
+            [
+              274432,
+              274944
+            ],
+            [
+              276480,
+              276992
+            ],
+            [
+              278528,
+              279040
+            ],
+            [
+              280576,
+              281088
+            ],
+            [
+              282624,
+              283136
+            ],
+            [
+              284672,
+              285184
+            ],
+            [
+              286720,
+              287232
+            ],
+            [
+              288768,
+              289280
+            ],
+            [
+              290816,
+              291328
+            ],
+            [
+              292864,
+              293376
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t2_h0_v128_pv_read",
+          "kind": "port",
+          "depends": [
+            "t2_h0_prob_write",
+            "t2_h0_v0_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t2_h0_v128_clear",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_prob_write",
+            "t2_h0_v0_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_v128_pv",
+          "kind": "cube",
+          "depends": [
+            "t2_h0_v128_pv_read",
+            "t2_h0_v128_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t2_h0_v128_store",
+          "kind": "memory",
+          "depends": [
+            "t2_h0_v128_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              262656,
+              263168
+            ],
+            [
+              264704,
+              265216
+            ],
+            [
+              266752,
+              267264
+            ],
+            [
+              268800,
+              269312
+            ],
+            [
+              270848,
+              271360
+            ],
+            [
+              272896,
+              273408
+            ],
+            [
+              274944,
+              275456
+            ],
+            [
+              276992,
+              277504
+            ],
+            [
+              279040,
+              279552
+            ],
+            [
+              281088,
+              281600
+            ],
+            [
+              283136,
+              283648
+            ],
+            [
+              285184,
+              285696
+            ],
+            [
+              287232,
+              287744
+            ],
+            [
+              289280,
+              289792
+            ],
+            [
+              291328,
+              291840
+            ],
+            [
+              293376,
+              293888
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t2_h0_v256_pv_read",
+          "kind": "port",
+          "depends": [
+            "t2_h0_prob_write",
+            "t2_h0_v128_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t2_h0_v256_clear",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_prob_write",
+            "t2_h0_v128_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_v256_pv",
+          "kind": "cube",
+          "depends": [
+            "t2_h0_v256_pv_read",
+            "t2_h0_v256_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t2_h0_v256_store",
+          "kind": "memory",
+          "depends": [
+            "t2_h0_v256_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              263168,
+              263680
+            ],
+            [
+              265216,
+              265728
+            ],
+            [
+              267264,
+              267776
+            ],
+            [
+              269312,
+              269824
+            ],
+            [
+              271360,
+              271872
+            ],
+            [
+              273408,
+              273920
+            ],
+            [
+              275456,
+              275968
+            ],
+            [
+              277504,
+              278016
+            ],
+            [
+              279552,
+              280064
+            ],
+            [
+              281600,
+              282112
+            ],
+            [
+              283648,
+              284160
+            ],
+            [
+              285696,
+              286208
+            ],
+            [
+              287744,
+              288256
+            ],
+            [
+              289792,
+              290304
+            ],
+            [
+              291840,
+              292352
+            ],
+            [
+              293888,
+              294400
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t2_h0_v384_pv_read",
+          "kind": "port",
+          "depends": [
+            "t2_h0_prob_write",
+            "t2_h0_v256_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t2_h0_v384_clear",
+          "kind": "vector",
+          "depends": [
+            "t2_h0_prob_write",
+            "t2_h0_v256_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t2_h0_v384_pv",
+          "kind": "cube",
+          "depends": [
+            "t2_h0_v384_pv_read",
+            "t2_h0_v384_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t2_h0_v384_store",
+          "kind": "memory",
+          "depends": [
+            "t2_h0_v384_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              263680,
+              264192
+            ],
+            [
+              265728,
+              266240
+            ],
+            [
+              267776,
+              268288
+            ],
+            [
+              269824,
+              270336
+            ],
+            [
+              271872,
+              272384
+            ],
+            [
+              273920,
+              274432
+            ],
+            [
+              275968,
+              276480
+            ],
+            [
+              278016,
+              278528
+            ],
+            [
+              280064,
+              280576
+            ],
+            [
+              282112,
+              282624
+            ],
+            [
+              284160,
+              284672
+            ],
+            [
+              286208,
+              286720
+            ],
+            [
+              288256,
+              288768
+            ],
+            [
+              290304,
+              290816
+            ],
+            [
+              292352,
+              292864
+            ],
+            [
+              294400,
+              294912
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t3_load_q",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "Q",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              196608,
+              212992
+            ]
+          ],
+          "shift": [
+            16384,
+            262144,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t3_load_kv",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "KV",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              133120,
+              134144
+            ]
+          ],
+          "shift": [
+            0,
+            4096,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t3_stage_q",
+          "kind": "port",
+          "depends": [
+            "t3_load_q"
+          ],
+          "port": "TSM",
+          "bytes": 16384
+        },
+        {
+          "id": "t3_stage_kv",
+          "kind": "port",
+          "depends": [
+            "t3_load_kv",
+            "t2_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 1024
+        },
+        {
+          "id": "t3_h0_qk_read",
+          "kind": "port",
+          "depends": [
+            "t3_stage_q",
+            "t3_stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 147456
+        },
+        {
+          "id": "t3_h0_qk_clear",
+          "kind": "vector",
+          "depends": [
+            "t3_stage_q",
+            "t3_stage_kv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_qk",
+          "kind": "cube",
+          "depends": [
+            "t3_h0_qk_read",
+            "t3_h0_qk_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            512
+          ]
+        },
+        {
+          "id": "t3_h0_scale",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_qk"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_max_local",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_scale"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t3_h0_max_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_combine0",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_shuffle0"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_combine1",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_shuffle1"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_combine2",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_shuffle2"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_combine3",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_shuffle3"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_max_combine4",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_shuffle4"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_subtract",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_max_combine4"
+          ],
+          "op": "sub",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_exp",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_subtract"
+          ],
+          "op": "exp",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_sum_local",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_exp"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 1536
+        },
+        {
+          "id": "t3_h0_sum_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_combine0",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_shuffle0"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_combine1",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_shuffle1"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_combine2",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_shuffle2"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_combine3",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_shuffle3"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_sum_combine4",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_shuffle4"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 512
+        },
+        {
+          "id": "t3_h0_reciprocal",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_sum_combine4"
+          ],
+          "op": "div",
+          "dtype": "float32",
+          "elements": 16
+        },
+        {
+          "id": "t3_h0_normalize",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_exp",
+            "t3_h0_reciprocal"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_cast",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_normalize"
+          ],
+          "op": "cast",
+          "dtype": "float32",
+          "elements": 2048,
+          "output_dtype": "float16"
+        },
+        {
+          "id": "t3_h0_prob_write",
+          "kind": "port",
+          "depends": [
+            "t3_h0_cast"
+          ],
+          "port": "TSM",
+          "bytes": 4096
+        },
+        {
+          "id": "t3_h0_v0_pv_read",
+          "kind": "port",
+          "depends": [
+            "t3_h0_prob_write"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t3_h0_v0_clear",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_prob_write"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_v0_pv",
+          "kind": "cube",
+          "depends": [
+            "t3_h0_v0_pv_read",
+            "t3_h0_v0_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t3_h0_v0_store",
+          "kind": "memory",
+          "depends": [
+            "t3_h0_v0_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              393216,
+              393728
+            ],
+            [
+              395264,
+              395776
+            ],
+            [
+              397312,
+              397824
+            ],
+            [
+              399360,
+              399872
+            ],
+            [
+              401408,
+              401920
+            ],
+            [
+              403456,
+              403968
+            ],
+            [
+              405504,
+              406016
+            ],
+            [
+              407552,
+              408064
+            ],
+            [
+              409600,
+              410112
+            ],
+            [
+              411648,
+              412160
+            ],
+            [
+              413696,
+              414208
+            ],
+            [
+              415744,
+              416256
+            ],
+            [
+              417792,
+              418304
+            ],
+            [
+              419840,
+              420352
+            ],
+            [
+              421888,
+              422400
+            ],
+            [
+              423936,
+              424448
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t3_h0_v128_pv_read",
+          "kind": "port",
+          "depends": [
+            "t3_h0_prob_write",
+            "t3_h0_v0_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t3_h0_v128_clear",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_prob_write",
+            "t3_h0_v0_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_v128_pv",
+          "kind": "cube",
+          "depends": [
+            "t3_h0_v128_pv_read",
+            "t3_h0_v128_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t3_h0_v128_store",
+          "kind": "memory",
+          "depends": [
+            "t3_h0_v128_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              393728,
+              394240
+            ],
+            [
+              395776,
+              396288
+            ],
+            [
+              397824,
+              398336
+            ],
+            [
+              399872,
+              400384
+            ],
+            [
+              401920,
+              402432
+            ],
+            [
+              403968,
+              404480
+            ],
+            [
+              406016,
+              406528
+            ],
+            [
+              408064,
+              408576
+            ],
+            [
+              410112,
+              410624
+            ],
+            [
+              412160,
+              412672
+            ],
+            [
+              414208,
+              414720
+            ],
+            [
+              416256,
+              416768
+            ],
+            [
+              418304,
+              418816
+            ],
+            [
+              420352,
+              420864
+            ],
+            [
+              422400,
+              422912
+            ],
+            [
+              424448,
+              424960
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t3_h0_v256_pv_read",
+          "kind": "port",
+          "depends": [
+            "t3_h0_prob_write",
+            "t3_h0_v128_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t3_h0_v256_clear",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_prob_write",
+            "t3_h0_v128_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_v256_pv",
+          "kind": "cube",
+          "depends": [
+            "t3_h0_v256_pv_read",
+            "t3_h0_v256_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t3_h0_v256_store",
+          "kind": "memory",
+          "depends": [
+            "t3_h0_v256_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              394240,
+              394752
+            ],
+            [
+              396288,
+              396800
+            ],
+            [
+              398336,
+              398848
+            ],
+            [
+              400384,
+              400896
+            ],
+            [
+              402432,
+              402944
+            ],
+            [
+              404480,
+              404992
+            ],
+            [
+              406528,
+              407040
+            ],
+            [
+              408576,
+              409088
+            ],
+            [
+              410624,
+              411136
+            ],
+            [
+              412672,
+              413184
+            ],
+            [
+              414720,
+              415232
+            ],
+            [
+              416768,
+              417280
+            ],
+            [
+              418816,
+              419328
+            ],
+            [
+              420864,
+              421376
+            ],
+            [
+              422912,
+              423424
+            ],
+            [
+              424960,
+              425472
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "t3_h0_v384_pv_read",
+          "kind": "port",
+          "depends": [
+            "t3_h0_prob_write",
+            "t3_h0_v256_pv"
+          ],
+          "port": "TSM",
+          "bytes": 36864
+        },
+        {
+          "id": "t3_h0_v384_clear",
+          "kind": "vector",
+          "depends": [
+            "t3_h0_prob_write",
+            "t3_h0_v256_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "t3_h0_v384_pv",
+          "kind": "cube",
+          "depends": [
+            "t3_h0_v384_pv_read",
+            "t3_h0_v384_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            16,
+            128,
+            128
+          ]
+        },
+        {
+          "id": "t3_h0_v384_store",
+          "kind": "memory",
+          "depends": [
+            "t3_h0_v384_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              394752,
+              395264
+            ],
+            [
+              396800,
+              397312
+            ],
+            [
+              398848,
+              399360
+            ],
+            [
+              400896,
+              401408
+            ],
+            [
+              402944,
+              403456
+            ],
+            [
+              404992,
+              405504
+            ],
+            [
+              407040,
+              407552
+            ],
+            [
+              409088,
+              409600
+            ],
+            [
+              411136,
+              411648
+            ],
+            [
+              413184,
+              413696
+            ],
+            [
+              415232,
+              415744
+            ],
+            [
+              417280,
+              417792
+            ],
+            [
+              419328,
+              419840
+            ],
+            [
+              421376,
+              421888
+            ],
+            [
+              423424,
+              423936
+            ],
+            [
+              425472,
+              425984
+            ]
+          ],
+          "shift": [
+            32768,
+            524288,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "evidence": "QK, complete row reductions, FP16 probability, PV; disjoint head output ownership"
+    }
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "iterations": 1,
+      "window": 1,
+      "boundary_reason": "All outputs complete",
+      "regions": [
+        {
+          "id": "attention",
+          "template": "attention",
+          "reads": [
+            "Q",
+            "KV"
+          ],
+          "writes": [
+            "O"
+          ],
+          "depends": []
+        }
+      ]
+    }
+  ]
+}

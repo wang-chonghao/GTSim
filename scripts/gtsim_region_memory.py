@@ -281,7 +281,7 @@ class Hierarchy:
         )
         self.caches = {}
         self.capacity = dict(
-            LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes"), KVD=p.count("kvd_bytes")
+            LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes", 0), KVD=p.count("kvd_bytes")
         )
         self.limits = {level: values["effective"] for level, values in p.memory_limits().items()}
         self.used = Counter()
@@ -320,7 +320,8 @@ class Hierarchy:
     def levels(self, request):
         if request.operation["access"] == "atomic_add":
             return ("LLC",)
-        return ("KVD", "L2", "LLC") if request.operation["path"] == "kvd" else ("L2", "LLC")
+        route = ("KVD", "L2", "LLC") if request.operation["path"] == "kvd" else ("L2", "LLC")
+        return tuple(level for level in route if self.capacity[level] > 0)
 
     def submit(self, cta, state, operation, callback):
         x, y, z = self.sim.program.address_coordinates(cta.number, cta.program)

@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "equal_fields": [
+    "cycles",
+    "compute_cycles",
+    "drain_cycles",
+    "memory_stats",
+    "physical_service_cycles",
+    "accounting",
+    "events"
+  ],
+  "microseconds": 359.1677243915576
+}

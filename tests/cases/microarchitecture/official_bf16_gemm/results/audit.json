@@ -1,0 +1,22 @@
+{
+  "output_coverage_elements": 16777216,
+  "unique_writers": true,
+  "source_scheduler_mapping": true,
+  "sampled_numerical_outputs": 1024,
+  "max_absolute_error": 0,
+  "numerical_scope": "All 256 output tile corners; exact BF16 integer inputs, FP32 accumulation. Not full floating-point/device validation.",
+  "work": {
+    "useful_elements": 16777216,
+    "executed_elements": 16777216,
+    "useful_flops": 137438953472,
+    "executed_flops": 137438953472,
+    "requested_bytes:read": 1073741824,
+    "logical_bytes:read": 1073741824,
+    "bytes:TSM": 5368709120,
+    "fragments": 16777216,
+    "requested_bytes:write": 67108864,
+    "logical_bytes:write": 67108864
+  },
+  "register_bytes": 409600,
+  "tsm_bytes": 262144
+}

@@ -1,0 +1,108 @@
+[
+  {
+    "name": "carry-ppu15-k16-s8r8",
+    "tile": [
+      256,
+      256,
+      16
+    ],
+    "stages": 8,
+    "register_stages": 8,
+    "register_bytes": 409600,
+    "tsm_bytes": 131072,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k32-s4r4",
+    "tile": [
+      256,
+      256,
+      32
+    ],
+    "stages": 4,
+    "register_stages": 4,
+    "register_bytes": 409600,
+    "tsm_bytes": 131072,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k64-s2r2",
+    "tile": [
+      256,
+      256,
+      64
+    ],
+    "stages": 2,
+    "register_stages": 2,
+    "register_bytes": 409600,
+    "tsm_bytes": 131072,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k64-s4r2",
+    "tile": [
+      256,
+      256,
+      64
+    ],
+    "stages": 4,
+    "register_stages": 2,
+    "register_bytes": 409600,
+    "tsm_bytes": 262144,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k128-s2r1",
+    "tile": [
+      256,
+      256,
+      128
+    ],
+    "stages": 2,
+    "register_stages": 1,
+    "register_bytes": 409600,
+    "tsm_bytes": 262144,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k64-s4r1",
+    "tile": [
+      256,
+      256,
+      64
+    ],
+    "stages": 4,
+    "register_stages": 1,
+    "register_bytes": 344064,
+    "tsm_bytes": 262144,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k32-s4r2-ordered",
+    "tile": [
+      256,
+      256,
+      32
+    ],
+    "stages": 4,
+    "register_stages": 2,
+    "ordered_reads": true,
+    "register_bytes": 344064,
+    "tsm_bytes": 131072,
+    "resident_ctas": 1
+  },
+  {
+    "name": "k32-s4r4-grouped",
+    "tile": [
+      256,
+      256,
+      32
+    ],
+    "stages": 4,
+    "register_stages": 4,
+    "cta_order": "grouped-2x2",
+    "register_bytes": 409600,
+    "tsm_bytes": 131072,
+    "resident_ctas": 1
+  }
+]

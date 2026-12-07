@@ -1,0 +1,41 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r10\\reduce_lanes_8",
+  "factor": "preload_v",
+  "hypothesis": "Separate K/V buffers to overlap V preload with QK while charging all extra TSM.",
+  "control_us": 42.509246561948075,
+  "candidates": [
+    {
+      "case": "preload_v_1",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r15\\preload_v_1",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8",
+        "--preload-v",
+        "1"
+      ],
+      "us": 44.619847798369335,
+      "residency": 2,
+      "cube_busy": 0.2317575407254483
+    }
+  ]
+}

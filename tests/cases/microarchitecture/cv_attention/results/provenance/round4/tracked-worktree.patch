@@ -1,0 +1,355 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 10808b0..0c10abe 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -72,6 +72,12 @@ if(BUILD_TESTING)
+       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_basic.py $<TARGET_FILE:gtsim_region_cache>)
+     add_test(NAME tile_region_model
+       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_model.py)
++    add_test(NAME tile_region_fixed_placement
++      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_fixed_placement.py)
++    add_test(NAME tile_region_l2_bypass
++      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_l2_bypass.py $<TARGET_FILE:gtsim_region_cache>)
++    add_test(NAME ce_l2_gemm_geometry
++      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cases/microarchitecture/ce_l2_gemm/check.py)
+     add_test(NAME tile_region_aggregate
+       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_aggregate.py)
+     add_test(NAME tile_region_samples
+diff --git a/docs/tile-basic-model.md b/docs/tile-basic-model.md
+index df9f061..669f25c 100644
+--- a/docs/tile-basic-model.md
++++ b/docs/tile-basic-model.md
+@@ -30,6 +30,14 @@ python3 scripts/gtsim_region.py tests/cases/alibaba_tilelang/gemm_splitk_4096/ir
+ | 搬运延迟 | 数据到达固定增量，单位 cycle，不含字节服务，延迟等待不占用带宽 |
+ | 计算吞吐 | Cube 为每 CU 聚合 FLOP/cycle；cost 表的 rate 为每 CU element-op/cycle，FLOP 数由每元素的 flops 字段转换 |
+ 
++### CE L2 零容量对照
++
++Tile 后端允许 `local_cache_bytes=0`，表示旁路 CE L2：不建立 L2 缓存实例，不查询/填充，不预约 L2 SRAM 读写服务，也不收取 `local_cache_latency_cycles`。正容量行为保持原有有效字节 LRU。
++
++KVD、LLC、HBM、TSM 仍按原路径建模；原来从 L2 进入的搬运直接进入 LLC，KVD miss 也直接访问 LLC。CE 分组及 NoC 仲裁不变，`local_cache_fabric_read_bytes_per_cycle` 仍是 CE 返回链路的限制，并不因其配置名包含 local_cache 而随 SRAM 一起删除。
++
++因此，0 与很小的正容量并非连续的性能极限：后者可能几乎不命中但仍有 L2 服务成本，前者移除了整个 L2 阶段。无 L2 的命中率应显示“不适用”，不能填成测得的 0% 命中率。
++
+ 例如 FP32 add 的 128 element-op/cycle 对应 128 FLOP/cycle，FP32 FMA 的同一元素速率
+ 对应 256 FLOP/cycle。两个操作仍竞争同一个 SIMD 资源。exp 竞争 SFU；显式 SHFL 保留
+ 独立的 CU 交换吞吐，没有把同一份交换再次记作 TSM 搬运。未知吞吐继续以具名假设标明。
+diff --git a/scripts/gtsim_region_memory.py b/scripts/gtsim_region_memory.py
+index 888b6b2..5a9fb55 100644
+--- a/scripts/gtsim_region_memory.py
++++ b/scripts/gtsim_region_memory.py
+@@ -281,7 +281,7 @@ class Hierarchy:
+         )
+         self.caches = {}
+         self.capacity = dict(
+-            LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes"), KVD=p.count("kvd_bytes")
++            LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes", 0), KVD=p.count("kvd_bytes")
+         )
+         self.limits = {level: values["effective"] for level, values in p.memory_limits().items()}
+         self.used = Counter()
+@@ -320,7 +320,8 @@ class Hierarchy:
+     def levels(self, request):
+         if request.operation["access"] == "atomic_add":
+             return ("LLC",)
+-        return ("KVD", "L2", "LLC") if request.operation["path"] == "kvd" else ("L2", "LLC")
++        route = ("KVD", "L2", "LLC") if request.operation["path"] == "kvd" else ("L2", "LLC")
++        return tuple(level for level in route if self.capacity[level] > 0)
+ 
+     def submit(self, cta, state, operation, callback):
+         x, y, z = self.sim.program.address_coordinates(cta.number, cta.program)
+diff --git a/scripts/gtsim_region_model.py b/scripts/gtsim_region_model.py
+index f038966..c9742b2 100644
+--- a/scripts/gtsim_region_model.py
++++ b/scripts/gtsim_region_model.py
+@@ -130,8 +130,8 @@ class Profile:
+         require(isfinite(value) and value > 0, f"invalid profile rate {key}")
+         return value
+ 
+-    def count(self, key):
+-        return integer(int(self.values[key]), key, 1)
++    def count(self, key, minimum=1):
++        return integer(int(self.values[key]), key, minimum)
+ 
+     def latency(self, key):
+         return number(float(self.values[key]), key)
+@@ -193,6 +193,10 @@ class Profile:
+         raise ValueError(f"no profile cost for {op} {dtype} -> {output}")
+ 
+     def port(self, port):
++        # A zero-capacity CE cache is physically bypassed. CE_RETURN remains
++        # the independent NoC endpoint constraint, not a cache SRAM port.
++        if port in ("L2", "L2_WRITE") and self.count("local_cache_bytes", 0) == 0:
++            return [], 0
+         # Every tuple is a simultaneous constraint, not an extra serial charge.
+         # In particular L2_WRITE consumes both the aggregate L2 and write ceiling.
+         table = {
+diff --git a/scripts/gtsim_region_parameters.py b/scripts/gtsim_region_parameters.py
+index 3c40dd7..abac4b2 100644
+--- a/scripts/gtsim_region_parameters.py
++++ b/scripts/gtsim_region_parameters.py
+@@ -31,7 +31,7 @@ def describe(profile):
+     ports = {}
+     for port, (src, dst, key) in paths.items():
+         rates, latency = p.port(port)
+-        ports[port] = dict(source=src, destination=dst, bandwidths=[
++        ports[port] = dict(source=src, destination=dst, enabled=bool(rates), bandwidths=[
+             dict(resource=r, value=value, unit="B/cycle") for r, value in rates],
+             latency=dict(value=latency, unit="cycle", kind="incremental", excludes_service=True,
+                          parameter=key, source=p.values["tile_latency_source"]),
+@@ -57,7 +57,9 @@ def describe(profile):
+                           "copy_command_interval_cycles", "copy_bytes_per_cycle", "load_store_width_bytes",
+                           "load_store_batch_bytes", "startup_delay_cycles", "block_schedule_latency_cycles",
+                           "cta_barrier_result_latency_cycles", "memory_concurrency_policy"}]
+-    return dict(model=p.model, capacities={name: dict(value=p.count(key), unit="B", scope=scope, parameter=key,
++    if p.count("local_cache_bytes", 0) == 0:
++        ignored.extend(["local_cache_bytes_per_cycle", "local_cache_write_bytes_per_cycle", "local_cache_latency_cycles"])
++    return dict(model=p.model, capacities={name: dict(value=p.count(key, 0 if name == "L2" else 1), unit="B", scope=scope, parameter=key,
+                                                     source="shared device profile; see parameter provenance document")
+                                          for name, (key, scope) in capacities.items()},
+                 paths=ports, peaks=peaks,
+@@ -67,7 +69,9 @@ def describe(profile):
+                               zero_write_cap_means="no additional CE write ceiling"),
+                 clock_mhz=p.rate("core_frequency_mhz"), cache_initial_state="cold",
+                 cache_policies=dict(replacement="effective-byte LRU", local_write="write-through",
+-                                    llc_write="allocate-written-bytes", final_drain=True),
++                                    llc_write="allocate-written-bytes", final_drain=True,
++                                    l2_enabled=p.count("local_cache_bytes", 0) > 0,
++                                    zero_l2="bypass lookup/fill/SRAM service/latency; retain CE NoC limits"),
+                 inactive_fields=sorted(ignored), inactive_subfields=["cube.*: II, L, operand-read",
+                     "cost.*: tail", "region delay/drain overrides"],
+                 assumptions=["Storage increments are explicit unmeasured assumptions, not summed hit measurements.",
+diff --git a/scripts/gtsim_region_runtime.py b/scripts/gtsim_region_runtime.py
+index b2081cd..2a86ed6 100644
+--- a/scripts/gtsim_region_runtime.py
++++ b/scripts/gtsim_region_runtime.py
+@@ -6,7 +6,7 @@ physical resource they use. Latency timers hold no bandwidth or compute budget.
+ """
+ 
+ from dataclasses import dataclass, field
+-from collections import defaultdict
++from collections import defaultdict, deque
+ import heapq
+ import math
+ 
+@@ -219,6 +219,7 @@ class Simulator:
+         event_strategy="components",
+         cache_factory=None,
+         admission_strategy="indexed",
++        cta_placement=None,
+     ):
+         from gtsim_region_events import ServiceEvents
+ 
+@@ -239,6 +240,15 @@ class Simulator:
+         self.next_cu = 0
+         self.ctas = {}
+         self.cu_counts = [0] * program.profile.count("cu_count")
++        self.placement_queues = None
++        self.admitted_placement = {} if cta_placement is not None else None
++        if cta_placement is not None:
++            require(len(cta_placement) == program.ctas, "fixed placement requires one CU per CTA")
++            require(all(type(cu) is int and 0 <= cu < len(self.cu_counts) for cu in cta_placement),
++                    "fixed placement contains invalid CU")
++            self.placement_queues = [deque() for _ in self.cu_counts]
++            for number, cu in enumerate(cta_placement):
++                self.placement_queues[cu].append(number)
+         self.cu_budgets = [defaultdict(int) for _ in self.cu_counts]
+         self.jobs = {}
+         self.timers = []
+@@ -373,36 +383,30 @@ class Simulator:
+         changed = False
+         count = len(self.cu_counts)
+         while self.next_cta < self.program.ctas:
+-            program = self.program.program_for(self.next_cta)
+-            charge = dict(
+-                warps=program.cta["warps"],
+-                registers=program.register_budget["charged_bytes"],
+-                tsm=program.cta["tsm_bytes"],
+-            )
+-            capacity = dict(
+-                registers=self.program.profile.count("register_bytes_per_cu"),
+-                tsm=self.program.profile.count("shared_bytes_per_cu"),
+-            )
+-            if self.program.profile.basic:
+-                charge.pop("warps")
++            if self.placement_queues is None:
++                pending = [(self.next_cta, (self.next_cu + offset) % count) for offset in range(count)]
+             else:
+-                capacity["warps"] = self.program.profile.count("warp_slots_per_cu")
+-            candidates = ((self.next_cu + offset) % count for offset in range(count))
+-            chosen = next(
+-                (
+-                    cu
+-                    for cu in candidates
+-                    if (
+-                        self.program.profile.basic
+-                        or self.cu_counts[cu] < self.program.profile.count("max_blocks_per_cu")
+-                    )
+-                    and all(self.cu_budgets[cu][k] + n <= capacity[k] for k, n in charge.items())
+-                ),
+-                None,
+-            )
+-            if chosen is None:
++                # Each CU has its own FIFO: a full CU must not block another CU's queue.
++                pending = sorted((queue[0], cu) for cu, queue in enumerate(self.placement_queues) if queue)
++            selected = None
++            for number, cu in pending:
++                candidate = self.program.program_for(number)
++                charge = dict(registers=candidate.register_budget["charged_bytes"], tsm=candidate.cta["tsm_bytes"])
++                capacity = dict(registers=self.program.profile.count("register_bytes_per_cu"),
++                                tsm=self.program.profile.count("shared_bytes_per_cu"))
++                if not self.program.profile.basic:
++                    charge["warps"] = candidate.cta["warps"]
++                    capacity["warps"] = self.program.profile.count("warp_slots_per_cu")
++                if ((self.program.profile.basic or self.cu_counts[cu] < self.program.profile.count("max_blocks_per_cu"))
++                        and all(self.cu_budgets[cu][key] + amount <= capacity[key] for key, amount in charge.items())):
++                    selected = number, cu, candidate, charge
++                    break
++            if selected is None:
+                 break
+-            cta = CTA(self.next_cta, chosen, program)
++            number, chosen, program, charge = selected
++            cta = CTA(number, chosen, program)
++            if self.admitted_placement is not None:
++                self.admitted_placement[number] = chosen
+             cta.charge = charge
+             for key, amount in charge.items():
+                 self.cu_budgets[chosen][key] += amount
+@@ -410,6 +414,8 @@ class Simulator:
+             self.dirty_ctas.add(cta.number)
+             self.cu_counts[chosen] += 1
+             self.next_cta += 1
++            if self.placement_queues is not None:
++                self.placement_queues[chosen].popleft()
+             self.next_cu = (chosen + 1) % count
+             self.emit("cta_admit", dict(cta=cta.number, cu=chosen))
+             changed = True
+diff --git a/skills/gtsim-ppu15-tune/references/batch-20261203.md b/skills/gtsim-ppu15-tune/references/batch-20261203.md
+index e7f6879..06c3e3a 100644
+--- a/skills/gtsim-ppu15-tune/references/batch-20261203.md
++++ b/skills/gtsim-ppu15-tune/references/batch-20261203.md
+@@ -21,3 +21,51 @@
+ 
+ scale预载可消除小M GEMM每K串行小读：q_a_t32源级候选降低39.23%，但新增每lane持久寄存器尚缺device IR布局证明，保留探索资格。大M同方案因寄存器占用增加而退化，不能按算子家族盲目迁移。结构候选通过supplementary-validation.json独立登记，由candidate_checks.py核对实际DSL和回执哈希；变grid额外要求完整输出分区证明。
+ - 本轮复核已确认 basic 模型取消缓存请求数、队列深度、请求 quantum、TSM 请求条数、固定 block/warp 槽位和固定 setup/dispatch 费用。优化可增加已证明独立的在途分块，但必须保留寄存器/TSM 容量、带宽、真实依赖及完整回写。无 shuffle 的独立 pointwise 行可单独审计纳入候选；包含 shuffle/reduction 的行分组仍需物理子组映射证明。
++
++
++## 2026-12-04: PPU15 CV attention DSL (256 tokens, H64 D512 W128)
++
++Entry: tests/cases/microarchitecture/cv_attention/README.md; frozen receipts in its results/.
++17 full-grid candidates, unchanged basic PPU15 profile, full-window FP32 softmax and FP16 probability.
++Best PV-column128: 65.829283 us vs 70.486446 us (6.61% shorter); exact full-grid replay.
++Small head groups repeat KV TSM reads and lose. PV64/32 also lose to PV128.
++Explicit next-query Q/KV prefetch: q2h32 80.621097 ->72.139982 us; q4h16 110.726345 ->81.757053 us.
++Both remain slower than the one-query64-head winner. No free slots or hardware-rate edits.
++Full address/output/Cube-work proof, first/middle/last token numerical reconstruction (all heads), max abs 5.22e-6.
++No compiler/ISA or hardware execution proof; physical operand layouts remain unverified.
++DSL/profile/engine hashes, numerical evidence, sampled traces, dirty patch and generator snapshots archived.
++Repro commands and buffering contract are in README; offline report result/PPU15-CV-attention-optimization.html.
++
++### CV attention round 2: Q-slot reuse and rolling two-state pipeline
++
++13 additional complete candidates (30 total). Keep all 64 heads, reuse one Q slot only after its QK
++consumers finish; reuse each of two P/register slots only after all stores of the old owner complete.
++8-query CTA / PV128 wins at 51.105932 us, 22.37% below the previous 65.829283 us; exact replay.
++231 KiB TSM, 404 KiB registers; shared KV union 135 rows. 32 CTAs, 32 active CUs, unchanged profile.
++Paired 8-query serialized control is 69.726956 us with identical capacities, arithmetic and bytes.
++16-query CTA loses at 83.323370 us (16 CTAs). PV64 and PV512 lose to PV128.
++All 256 tokens / 8,388,608 outputs of winner numerically reconstructed: max abs 6.77e-6.
++Full address proof, buffer ancestry proof and sampled actual slot reuse timing pass; no hardware execution claim.
++Evidence: cv_attention/results/{winner-full-numeric.json,structural-and-timing-audit.json,summary.json};
++generator/dirty-tree snapshot in results/provenance/round2. README has exact replay commands.
++
++### CV attention round 3: K-strip Q ring
++
++11 more candidates, 41 total. QK K=64, four 8-KiB Q slots wins at 44.433714 us;
++13.06% shorter than round 2 and 36.96% below original. 199 KiB TSM, 404 KiB registers.
++Read/write bytes and Cube service remain unchanged. Extra slots 8/10 lose; K128 slots4 gives44.930530 us.
++Exact replay, full 256-token numerical reconstruction (max abs6.77e-6), address coverage,
++Q-slot lifetime, K-accumulation ordering and actual sampled reuse timing pass.
++Current evidence in cv_attention/results, historical ROUND1/ROUND2 retained; provenance/round3 snapshots.
++No parameter edits or hardware execution; K32/K16 not searched. Reproduction is in the README.
++
++### CV attention round 4: async KV strips and QK/softmax overlap
++
++12 more candidates, 53 total. Best K64 / Q4 / PV128 with KV column-strip arrival and ordered
++QK reads is 42.500262 us (4.35% below round 3), unchanged hardware/profile and 199-KiB TSM/404-KiB regs.
++AIU-style commands are explicit ordering nodes; basic mode keeps cache/NoC/TSM service, no extra command peak.
++K32 also tested. Staggering 32-head groups demonstrably overlaps same-token QK with softmax
++(CTA0/token0: 0.196923 us) but costs 184.21875 MiB TSM vs120.21875 MiB and loses at51.090646 us.
++Best and staggered candidate pass all256-token numerical reconstruction (max abs6.77e-6), full-grid
++address/dependency proofs and sampled slot timing; best full-grid replay exact. No hardware/ISA validation.
++Evidence in cv_attention/results, source snapshot provenance/round4, previous rounds retained.
+diff --git a/skills/gtsim-tile-audit/references/batch-20261203.md b/skills/gtsim-tile-audit/references/batch-20261203.md
+index 36626a8..4dad7d5 100644
+--- a/skills/gtsim-tile-audit/references/batch-20261203.md
++++ b/skills/gtsim-tile-audit/references/batch-20261203.md
+@@ -12,3 +12,51 @@
+ * CTA 0 流水使用全网格仿真中的服务区间。其结束时间可以早于全网格收尾，需同时显示完整算子时间。
+ 
+ 每次新一轮寻优都更新实际最佳方案、运行覆盖、无法证明的变换和回执路径。最终比例以经过审核的 selected.json 为准。
++
++
++## 2026-12-04: PPU15 CV attention DSL (256 tokens, H64 D512 W128)
++
++Entry: tests/cases/microarchitecture/cv_attention/README.md; frozen receipts in its results/.
++17 full-grid candidates, unchanged basic PPU15 profile, full-window FP32 softmax and FP16 probability.
++Best PV-column128: 65.829283 us vs 70.486446 us (6.61% shorter); exact full-grid replay.
++Small head groups repeat KV TSM reads and lose. PV64/32 also lose to PV128.
++Explicit next-query Q/KV prefetch: q2h32 80.621097 ->72.139982 us; q4h16 110.726345 ->81.757053 us.
++Both remain slower than the one-query64-head winner. No free slots or hardware-rate edits.
++Full address/output/Cube-work proof, first/middle/last token numerical reconstruction (all heads), max abs 5.22e-6.
++No compiler/ISA or hardware execution proof; physical operand layouts remain unverified.
++DSL/profile/engine hashes, numerical evidence, sampled traces, dirty patch and generator snapshots archived.
++Repro commands and buffering contract are in README; offline report result/PPU15-CV-attention-optimization.html.
++
++### CV attention round 2: Q-slot reuse and rolling two-state pipeline
++
++13 additional complete candidates (30 total). Keep all 64 heads, reuse one Q slot only after its QK
++consumers finish; reuse each of two P/register slots only after all stores of the old owner complete.
++8-query CTA / PV128 wins at 51.105932 us, 22.37% below the previous 65.829283 us; exact replay.
++231 KiB TSM, 404 KiB registers; shared KV union 135 rows. 32 CTAs, 32 active CUs, unchanged profile.
++Paired 8-query serialized control is 69.726956 us with identical capacities, arithmetic and bytes.
++16-query CTA loses at 83.323370 us (16 CTAs). PV64 and PV512 lose to PV128.
++All 256 tokens / 8,388,608 outputs of winner numerically reconstructed: max abs 6.77e-6.
++Full address proof, buffer ancestry proof and sampled actual slot reuse timing pass; no hardware execution claim.
++Evidence: cv_attention/results/{winner-full-numeric.json,structural-and-timing-audit.json,summary.json};
++generator/dirty-tree snapshot in results/provenance/round2. README has exact replay commands.
++
++### CV attention round 3: K-strip Q ring
++
++11 more candidates, 41 total. QK K=64, four 8-KiB Q slots wins at 44.433714 us;
++13.06% shorter than round 2 and 36.96% below original. 199 KiB TSM, 404 KiB registers.
++Read/write bytes and Cube service remain unchanged. Extra slots 8/10 lose; K128 slots4 gives44.930530 us.
++Exact replay, full 256-token numerical reconstruction (max abs6.77e-6), address coverage,
++Q-slot lifetime, K-accumulation ordering and actual sampled reuse timing pass.
++Current evidence in cv_attention/results, historical ROUND1/ROUND2 retained; provenance/round3 snapshots.
++No parameter edits or hardware execution; K32/K16 not searched. Reproduction is in the README.
++
++### CV attention round 4: async KV strips and QK/softmax overlap
++
++12 more candidates, 53 total. Best K64 / Q4 / PV128 with KV column-strip arrival and ordered
++QK reads is 42.500262 us (4.35% below round 3), unchanged hardware/profile and 199-KiB TSM/404-KiB regs.
++AIU-style commands are explicit ordering nodes; basic mode keeps cache/NoC/TSM service, no extra command peak.
++K32 also tested. Staggering 32-head groups demonstrably overlaps same-token QK with softmax
++(CTA0/token0: 0.196923 us) but costs 184.21875 MiB TSM vs120.21875 MiB and loses at51.090646 us.
++Best and staggered candidate pass all256-token numerical reconstruction (max abs6.77e-6), full-grid
++address/dependency proofs and sampled slot timing; best full-grid replay exact. No hardware/ISA validation.
++Evidence in cv_attention/results, source snapshot provenance/round4, previous rounds retained.
+diff --git a/tests/cases/README.md b/tests/cases/README.md
+index 5a7edc8..263bd58 100644
+--- a/tests/cases/README.md
++++ b/tests/cases/README.md
+@@ -13,9 +13,13 @@ tests/cases/
+     sparse_window/  sparse_compressed/  sparse_dynamic/  ...
+   ppu_benchmark/                内网补测关联的 AIU 开/关历史 fixture
+     aiu_on/  aiu_off/
++  microarchitecture/           手写 DSL 的控制变量实验（非官方实测）
++    ce_l2_gemm/                 普通 FP16 GEMM，固定 CTA 映射，扫描每 CE L2 容量
+   _archive/                    BM 资料、旧版本、排查记录和原始来源证据
+ ```
+ 
++微架构实验入口与参数说明见 [CE L2 GEMM](microarchitecture/ce_l2_gemm/README.md)。它直接生成 tile DSL，不经过 TileLang 编译。
++
+ 每个用例的结构统一为：
+ 
+ ```text

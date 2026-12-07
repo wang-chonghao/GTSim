@@ -1,0 +1,13 @@
+{
+  "hashes": {
+    "tests\\cases\\microarchitecture\\cv_attention\\archive_meta.py": "ea35b7ce45b76d0b7857fbd13aff145076066951fe12ed3c8f6f2915dcd0d4a1",
+    "tests\\cases\\microarchitecture\\cv_attention\\check.py": "d24cbd8d1728dad79b5cc267e2ae993c6003cc75d13d51d0fca53adac0489905",
+    "tests\\cases\\microarchitecture\\cv_attention\\publish.py": "5c728e8945359cceab9d89ccb3d0b635cc6cbf9ecb80a5573e7ddda1635842ba",
+    "tests\\cases\\microarchitecture\\cv_attention\\run.py": "dd9643d3a0777acd7bfed4d547553dc3d6f0e3ebded6263c4bc8c7f189563248",
+    "tests\\cases\\microarchitecture\\cv_attention\\sweep.py": "7d61881e1b1bd7ca0841382fb6626db922f4dd156e6609e8bb09c378276410de",
+    "configs\\ppu15\\device.cfg": "83caa0beaf5d0f5e3435e3d9e7b55d017cfd5f29a330749703543d1f0d6bbfa8",
+    "tests\\cases\\deepseek_v41\\batch_20261202\\source\\config.json": "2e84f45cf1dac8c7fcbb200e96667d4b913275690668ed496f24c7747207a809"
+  },
+  "revision": "d92c950026b5032e9682b9cd3c40f087ad849b0f",
+  "note": "Patch includes pre-existing tracked changes; this experiment does not modify simulator/profile. Untracked experiment sources are snapshotted separately. DSL hashes normalize CRLF to LF; audit also records raw file hashes."
+}

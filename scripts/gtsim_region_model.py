@@ -130,8 +130,8 @@ class Profile:
         require(isfinite(value) and value > 0, f"invalid profile rate {key}")
         return value
 
-    def count(self, key):
-        return integer(int(self.values[key]), key, 1)
+    def count(self, key, minimum=1):
+        return integer(int(self.values[key]), key, minimum)
 
     def latency(self, key):
         return number(float(self.values[key]), key)
@@ -193,6 +193,10 @@ class Profile:
         raise ValueError(f"no profile cost for {op} {dtype} -> {output}")
 
     def port(self, port):
+        # A zero-capacity CE cache is physically bypassed. CE_RETURN remains
+        # the independent NoC endpoint constraint, not a cache SRAM port.
+        if port in ("L2", "L2_WRITE") and self.count("local_cache_bytes", 0) == 0:
+            return [], 0
         # Every tuple is a simultaneous constraint, not an extra serial charge.
         # In particular L2_WRITE consumes both the aggregate L2 and write ceiling.
         table = {

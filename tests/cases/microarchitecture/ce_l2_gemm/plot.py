@@ -117,7 +117,7 @@ def main():
     plt.rcParams.update({"axes.unicode_minus": False, "font.size": 12, "svg.fonttype": "path"})
     blue, green, gray = "#2368a2", "#198463", "#566779"
     fig, ax = plt.subplots(figsize=(12, 6.8), facecolor="white")
-    fig.subplots_adjust(left=.095, right=.96, top=.81, bottom=.18)
+    fig.subplots_adjust(left=.095, right=.96, top=.79, bottom=.18)
     fig.text(.095, .935, f"{device}：L2 容量对 GEMM 耗时的影响", fontsize=21, weight="bold", color="#203040")
     shape = " × ".join(map(str, summary["shape"]))
     tile = " × ".join(map(str, summary["tile"]))
@@ -132,8 +132,9 @@ def main():
     if reference:
         value = reference["microseconds"]
         ax.axhline(value, color="#b45a38", linestyle="--", linewidth=1.8, zorder=2)
-        ax.text(.03, value + .025*span, f"{reference['label']}：{value:.2f} µs",
-                transform=ax.get_yaxis_transform(), color="#b45a38", fontsize=11)
+        ax.text(.98, value + .025*span, f"{reference['label']}：{value:.2f} µs",
+                transform=ax.get_yaxis_transform(), color="#b45a38", fontsize=11, ha="right",
+                bbox=dict(facecolor="white", edgecolor="none", pad=2))
     ax.set(xlim=(-.04, 4.08), ylim=(ymin, ymax), xlabel="每 CE 的 L2 容量（MiB，线性刻度）", ylabel="GEMM 预测耗时（µs，越低越好）")
     ax.set_xticks([0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4])
     ax.set_yticks(range(ymin, ymax + 1, tick))
@@ -142,39 +143,27 @@ def main():
     for spine in ("left", "bottom"):
         ax.spines[spine].set_color("#a5b2bf")
     ax.tick_params(colors=gray)
-    for capacity, xytext, label in [
-        (0, (.05, .59) if reference else (.05, .94), "无 L2"),
-        (256, (.15, .40) if reference else (.15, .72), "256 KiB"),
-        (4096, (.76, .20), "4 MiB"),
-    ]:
-        if capacity in points:
-            ax.annotate(f"{label}：{points[capacity]:.3f} µs", (capacity/1024, points[capacity]),
-                        xytext=xytext, textcoords="axes fraction", fontsize=10, color=blue,
-                        arrowprops=dict(arrowstyle="-", color=blue, lw=.8))
     default_kib = int(profile["local_cache_bytes"]) // 1024
     if default_kib in points:
-        default_mib = default_kib / 1024
-        ax.axvline(default_mib, color=green, ls="--", lw=1, alpha=.5)
-        ax.scatter([default_mib], [points[default_kib]], s=65, color=green, zorder=4)
-        ax.annotate(f"默认 {default_mib:g} MiB\n{points[default_kib]:.3f} µs", (default_mib, points[default_kib]),
-                    xytext=(.41, .32), textcoords="axes fraction", fontsize=11, color=green,
-                    arrowprops=dict(arrowstyle="-", color=green, lw=.9))
-    small = [r for r in rows if r["l2_kib"] <= 64]
-    if small:
-        inset = ax.inset_axes([.60, .43, .36, .32] if reference else [.60, .52, .36, .39])
-        inset.plot([r["l2_kib"] for r in small], [r["microseconds"] for r in small],
-                   color=blue, lw=1.8, marker="o", ms=4)
-        small_times = [r["microseconds"] for r in small]
-        padding = max((max(small_times)-min(small_times))*.15, .1)
-        inset.set(xlim=(-2, 66), ylim=(min(small_times)-padding, max(small_times)+padding), xticks=[0, 16, 32, 48, 64])
-        inset.yaxis.set_major_locator(MaxNLocator(3))
-        inset.set_title("小容量放大：0–64 KiB", fontsize=11, pad=8)
-        inset.set_xlabel("每 CE 容量（KiB）", fontsize=9, labelpad=3)
-        inset.set_ylabel("耗时（µs）", fontsize=9)
-        inset.tick_params(labelsize=9, colors=gray)
-        inset.grid(color="#e7edf2", lw=.6)
-        for spine in inset.spines.values():
-            spine.set_color("#b4c1cd")
+        ax.scatter([default_kib/1024], [points[default_kib]], s=65, color=green, zorder=4)
+    # Offset labels from their own data points, rather than using fixed y values.
+    for capacity, label, offset, align in [
+        (0, "无 L2", (40, 20), "left"),
+        (256, "256 KiB", (45, 15), "left"),
+        (default_kib, f"默认 {default_kib/1024:g} MiB", (25, 26), "left"),
+        (4096, "4 MiB", (-20, 26), "right"),
+    ]:
+        if capacity in points:
+            color = green if capacity == default_kib else blue
+            below = reference and 0 < reference["microseconds"] - points[capacity] < .2*span
+            if below:
+                offset = (offset[0], -18)
+            ax.annotate(f"{label}：{points[capacity]:.3f} µs",
+                        (capacity/1024, points[capacity]), xytext=offset,
+                        textcoords="offset points", ha=align, va="top" if below else "bottom",
+                        fontsize=11, color=color, zorder=5,
+                        bbox=dict(facecolor="white", edgecolor="none", pad=2),
+                        arrowprops=dict(arrowstyle="-", color=color, lw=.8))
     foot = "A5 为用户提供的 TileSim 仿真参考值，虚线不代表 A5 的 L2 容量扫描。" if reference else f"主图纵轴从 {ymin:g} µs 起。"
     fig.text(.095, .075, f"{len(rows)} 个完整仿真点；连线未做平滑。{foot}", fontsize=9, color=gray)
     fig.text(.095, .035, "AIU 写入与 Cube 取数共用 TSM 预算尚未校准；0 表示无 L2，CE/NoC 约束保持不变。", fontsize=10, color=gray)

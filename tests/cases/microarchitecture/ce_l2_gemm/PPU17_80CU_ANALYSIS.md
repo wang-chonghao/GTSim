@@ -38,4 +38,4 @@ D:/miniconda3/python.exe tests/cases/microarchitecture/ce_l2_gemm/publish_80cu.p
 发布脚本读取本轮固定目录build/ce-l2-ppu17-80cu；独立复现目录需相应修改来源。
 寻优加扫描宿主用时1043.73秒（约17.4分钟）；完整复跑另约176.75秒，与扫描并行。
 HTML为result/PPU17-80CU-CE-L2-GEMM-capacity.html，内嵌耗时和命中率SVG，支持离线复制。
-旧39 CU PPU1.7及PPU1.5结果均保留。图中A5虚线为用户提供的TileSim仿真574.79 us，非实测。
+旧39 CU PPU1.7及PPU1.5结果均保留。图中A5虚线为用户提供的TileSim仿真376.72 us，非实测。

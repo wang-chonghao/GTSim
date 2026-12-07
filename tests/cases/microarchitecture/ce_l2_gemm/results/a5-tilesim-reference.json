@@ -1,8 +1,8 @@
 {
   "label": "NPU A5 · TileSim 仿真",
   "shape": [4096, 4096, 4096],
-  "microseconds": 574.79,
-  "source": "User-provided TileSim simulation result, 2026-12-04",
+  "microseconds": 376.72,
+  "source": "User-provided TileSim simulation result, updated 2026-12-07",
   "measurement_kind": "simulation",
   "scope": "Single reference point; no A5 capacity sweep. Dtype, tiling and simulator configuration not supplied."
 }

@@ -21,7 +21,7 @@ PPU 1.7 使用独立 profile 先完成八个全尺寸候选寻优，再冻结最
 
 最新优化实现的容量扫描：[结果表](results/optimized-sweep/RESULTS.md)、[离线 HTML](../../../../result/PPU15-CE-L2-GEMM-capacity.html)。固定 256×256×16 分块，8 级 TSM / 8 级寄存器预取，256 CTA；每 CTA 使用 400 KiB 寄存器、128 KiB TSM，每 CU 驻留 1 CTA。容量点为 0、16、64、128、256、512、1024、1536、2048、4096 KiB/CE。只改变容量，不针对每个容量重新寻优；默认 1.5 MiB 结果为 402.500 µs、82.214% Cube 平均忙率。
 
-2026-12-04 原始实现的十三档完整运行结果（0 至 4 MiB/CE）仍保留：[结果表](results/extended-sweep/RESULTS.md)、[分析](ANALYSIS.md)、[原始离线 HTML](../../../../result/PPU15-CE-L2-GEMM-capacity-original.html)。原始报告、参数快照和生成 DSL 均在 `results/extended-sweep/`。首轮七档保留于 `results/sweep/`；新增旁路功能前后的完整基线一致性证据在 `results/engine-validation/`。原始与优化曲线不混合。
+2026-12-04 原始实现的十三档完整运行结果（0 至 4 MiB/CE）仍保留：[结果表](results/extended-sweep/RESULTS.md)、[分析](ANALYSIS.md)、[原始离线 HTML](../../../../result/history/gemm-initial/PPU15-CE-L2-GEMM-capacity-original.html)。原始报告、参数快照和生成 DSL 均在 `results/extended-sweep/`。首轮七档保留于 `results/sweep/`；新增旁路功能前后的完整基线一致性证据在 `results/engine-validation/`。原始与优化曲线不混合。
 
 复现最新优化扫描（每次使用新的输出目录）：
 
@@ -116,7 +116,7 @@ WSL 读取 Windows Git worktree 时可用 `--source-commit <git rev-parse HEAD>`
 - 寄存器预算 = FP32 累加器 + 全部 FP16 操作数缓冲 + 固定 16 KiB 余量；TSM 预算 = 全部输入缓冲。runner 拒绝寄存器超容量候选，不使用 basic 模型的超额截断近似。
 - 全部 TSM 读写仍共享配置中的 128 B/cycle/CU，且保留各级容量、延迟、峰值、冷缓存和最终 HBM 写回。
 
-2026-12-04 首轮完整 4096³ 已测 8 个优化候选，首轮最优为四级方案：**404.533 µs，Cube 平均忙率 81.8008%**；原始方案为 736.079 µs、44.9560%，加速约 1.82 倍。BK=32 的八级 TSM 预取为 411.241 µs，并非缓冲越多越好。见 [首轮对照与输入](results/cube-utilization/RESULTS.md)、[首轮离线页面](../../../../result/PPU15-GEMM-cube-utilization.html)。后续 BK=16、8 级预取的已完成结果为 402.500 µs、82.214%，最新容量扫描采用此实现。
+2026-12-04 首轮完整 4096³ 已测 8 个优化候选，首轮最优为四级方案：**404.533 µs，Cube 平均忙率 81.8008%**；原始方案为 736.079 µs、44.9560%，加速约 1.82 倍。BK=32 的八级 TSM 预取为 411.241 µs，并非缓冲越多越好。见 [首轮对照与输入](results/cube-utilization/RESULTS.md)、[首轮离线页面](../../../../result/history/gemm-initial/PPU15-GEMM-cube-utilization.html)。后续 BK=16、8 级预取的已完成结果为 402.500 µs、82.214%，最新容量扫描采用此实现。
 
 复现首轮最优完整 4096³ 候选（当前 PPU 1.5 profile、1.5 MiB L2/CE）：
 
@@ -191,3 +191,5 @@ L2 命中率按有效读字节计算；LLC 读流量包含多 CU 重复请求，
 当前 profile 下，完整矩阵的全卡 Cube 理想服务下限约 330.91 µs，TSM 总服务量为 4 GiB。按固定映射，最繁忙 CU 有 27 个 CTA，其 TSM 服务下限约 680.57 µs（尚未加存储到达延迟和收尾）。因此即使提高 L2 命中率，也不能消除这项固定服务成本。
 
 先看 L2 命中和 LLC 流量是否变化，再看耗时。流量减少但耗时不变，说明容量收益被其他固定瓶颈限制；不能据此判断共享缓存没有作用。
+
+发布后执行 `python scripts/organize_results.py`：完整版 HTML 留在 result 根目录，单张 PNG/SVG 移入 figures/，旧结果移入 history/。详见 [结果导航](../../../../result/README.md)。

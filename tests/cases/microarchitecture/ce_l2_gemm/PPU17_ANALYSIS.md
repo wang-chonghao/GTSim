@@ -8,7 +8,7 @@
 
 最优已测候选是 `carry-ppu15-k16-s8r8`：256×256×16 分块，8 个 TSM 槽和 8 个寄存器操作数槽；每 CTA 占 400 KiB 寄存器、128 KiB TSM，每 CU 驻留一个 CTA。完整耗时 **393.868703 µs**，Cube 平均忙率 **41.052484%**。它与 1.5 的最优分块相同，但经过了 1.7 的独立全尺寸候选比较。
 
-[候选结果及原始输入](results/ppu17-tuning/RESULTS.md)；[离线寻优表](../../../../result/PPU17-GEMM-cube-utilization.html)。最优选择和所有候选资源预算保存在该结果目录的 `selection.json` / `candidates.json`。
+[候选结果及原始输入](results/ppu17-tuning/RESULTS.md)；[离线寻优表](../../../../result/history/ppu17-39cu/PPU17-GEMM-cube-utilization.html)。最优选择和所有候选资源预算保存在该结果目录的 `selection.json` / `candidates.json`。
 
 容量扫描固定此实现、profile、CTA 映射及冷启动方式，只改变 L2 容量。默认容量复用寻优中完全一致的完整运行，其余容量重新运行；不针对每个容量重新寻优。结果见 [容量表](results/ppu17-optimized-sweep/RESULTS.md) 和 [离线双图](../../../../result/PPU17-CE-L2-GEMM-capacity.html)。
 

@@ -1,9 +1,9 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>PPU 1.7 · CE L2 容量实验</title>
 <style>body{font:16px system-ui,sans-serif;color:#203040;background:#f5f7fa;max-width:1120px;margin:40px auto;padding:0 24px}section{background:white;padding:24px;border-radius:12px;margin:20px 0}h1{font-size:26px}p{line-height:1.7}table{width:100%;border-collapse:collapse}td,th{padding:12px;text-align:right;border-bottom:1px solid #dce2e8}td:first-child,th:first-child{text-align:left}th{background:#edf3f8}img,section>svg{width:100%;height:auto}small{color:#596979}</style>
-<h1>PPU 1.7 · CE 级 L2 容量对照</h1>
+<h1>PPU 1.7 · CE 级 L2 容量对照</h1><nav id="report-navigation"><a href="index.html">结果目录</a> · 完整报告：<a href="#chart-1">耗时影响</a> · <a href="#chart-2">L2 读命中率</a> · <a href="#result-table">数据表</a></nav>
 <p>普通 4096×4096×4096 GEMM · FP16 输入 / FP32 累加与输出 · 无 split-K、atomic 或量化</p>
 <section><b>只改变每 CE 的 L2 容量</b><p>固定 80 CU / 20 CE、256×256×32 分块、256 CTA、row-major 布局；4 级 TSM 缓冲、4 级寄存器操作数缓冲；下一 K 块取数与当前 Cube 可重叠。每 CTA 寄存器 400 KiB、TSM 128 KiB，每 CU 驻留 1 CTA。映射：row-major rank modulo CU count; independent CTA-ID FIFO per CU。各组从冷缓存开始，其他容量、带宽与延迟保持不变。</p></section>
-<section><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="864pt" height="489.6pt" viewBox="0 0 864 489.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<section id="chart-1"><h2>1. 耗时影响</h2><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="864pt" height="489.6pt" viewBox="0 0 864 489.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
@@ -6118,7 +6118,7 @@ z
   </clipPath>
  </defs>
 </svg>
-</section><section><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="864pt" height="489.6pt" viewBox="0 0 864 489.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
+</section><section id="chart-2"><h2>2. L2 读命中率</h2><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="864pt" height="489.6pt" viewBox="0 0 864 489.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
@@ -11846,7 +11846,7 @@ z
 </svg>
 </section>
 <section><b>保留当前 TSM 带宽设置</b><p>AIU 写入 TSM 与操作数读取仍共用 128 B/cycle/CU 的预算，没有删除读取服务或搬运时延。4 级 TSM 缓冲、4 级寄存器操作数缓冲；下一 K 块取数与当前 Cube 可重叠；每次 Cube 仍等待自己的操作数与前一轮累加完成。这个共享端口范围是当前模型假设，尚非 PPU 实卡定标；本图比较固定假设下的 L2 容量作用。</p></section>
-<section><table><tr><th>每 CE L2</th><th>预测耗时 / µs</th><th>Cube 平均忙率</th><th>L2 读命中率</th><th>LLC 读 / MiB</th><th>HBM 读 / MiB</th></tr><tr><td>0（无 L2）</td><td>462.445</td><td>34.88%</td><td>—</td><td>1024.00</td><td>643.75</td></tr><tr><td>16 KiB</td><td>462.454</td><td>34.88%</td><td>0.84%</td><td>1015.44</td><td>643.50</td></tr><tr><td>64 KiB</td><td>447.720</td><td>36.03%</td><td>4.60%</td><td>976.94</td><td>643.50</td></tr><tr><td>128 KiB</td><td>437.954</td><td>36.83%</td><td>7.39%</td><td>948.31</td><td>643.56</td></tr><tr><td>256 KiB</td><td>424.235</td><td>38.03%</td><td>10.91%</td><td>912.31</td><td>643.31</td></tr><tr><td>512 KiB</td><td>418.006</td><td>38.59%</td><td>13.28%</td><td>888.06</td><td>643.50</td></tr><tr><td>1 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr><tr><td>1.5 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr><tr><td>2 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr><tr><td>4 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr></table><p>无 L2：462.445 µs；默认 1.5 MiB/CE：359.168 µs，耗时变化 -22.33%。对应 Cube 平均忙率为 34.88% → 44.91%。</p></section>
+<section id="result-table"><h2>数据表</h2><table><tr><th>每 CE L2</th><th>预测耗时 / µs</th><th>Cube 平均忙率</th><th>L2 读命中率</th><th>LLC 读 / MiB</th><th>HBM 读 / MiB</th></tr><tr><td>0（无 L2）</td><td>462.445</td><td>34.88%</td><td>—</td><td>1024.00</td><td>643.75</td></tr><tr><td>16 KiB</td><td>462.454</td><td>34.88%</td><td>0.84%</td><td>1015.44</td><td>643.50</td></tr><tr><td>64 KiB</td><td>447.720</td><td>36.03%</td><td>4.60%</td><td>976.94</td><td>643.50</td></tr><tr><td>128 KiB</td><td>437.954</td><td>36.83%</td><td>7.39%</td><td>948.31</td><td>643.56</td></tr><tr><td>256 KiB</td><td>424.235</td><td>38.03%</td><td>10.91%</td><td>912.31</td><td>643.31</td></tr><tr><td>512 KiB</td><td>418.006</td><td>38.59%</td><td>13.28%</td><td>888.06</td><td>643.50</td></tr><tr><td>1 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr><tr><td>1.5 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr><tr><td>2 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr><tr><td>4 MiB</td><td>359.168</td><td>44.91%</td><td>28.62%</td><td>730.94</td><td>643.75</td></tr></table><p>无 L2：462.445 µs；默认 1.5 MiB/CE：359.168 µs，耗时变化 -22.33%。对应 Cube 平均忙率为 34.88% → 44.91%。</p></section>
 <section><b>如何解读</b><p>L2 命中率按有效读字节计算。Cube 平均忙率 = 各 CU 的 Cube 忙碌时长之和 ÷ 80 ÷ kernel 总时长。本例 Cube 作业只消耗 Cube 资源、执行时按峰值服务，因此代码用累计 Cube 纯服务周期 ÷（80 × 整体周期）计算；又因没有分型 padding，也等于 GEMM 总 FLOP ÷（全卡 Cube 峰值 FLOP/s × 整体秒数）。这里不包括指令在途或等待时间，不能直接对应实卡 ACU active/busy 指标。先看 LLC 流量是否下降，再看总耗时；两者不必同比改善。</p>
 <p>正容量时输入经过 L2→TSM，不经过 KVD；输出经过 KVD。0 表示旁路 L2 的查询、填充、SRAM 读写服务及增量延迟，保留 CE 的 NoC 返回上限与 LLC 全片带宽。无 L2 时命中率不适用。</p>
 <p>模型不合并并发同地址 miss。最终耗时包含脏数据回写；更改容量也会改变完成顺序和后续缓存复用，因此曲线不强制单调。这里没有比较真实芯片面积或 SRAM 容量增大后的物理延迟变化。</p>

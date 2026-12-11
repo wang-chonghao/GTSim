@@ -1,0 +1,82 @@
+#if defined(_MSC_VER) && !defined(__clang__) && _MSC_VER < 1940
+#define _tl_orig_alignas alignas
+#define alignas(N) _tl_orig_alignas((N) <= 64 ? (N) : 64)
+#include <hggc.h>
+#undef alignas
+#define alignas _tl_orig_alignas
+#endif
+#include <tl_templates/ppu/instruction/mma.h>
+#include <tl_templates/ppu/copy.h>
+#include <tl_templates/ppu/reduce.h>
+#include <tl_templates/ppu/scan.h>
+#include <tl_templates/ppu/ldsm.h>
+#include <tl_templates/ppu/threadblock_swizzle.h>
+#include <tl_templates/ppu/debug.h>
+#ifdef ENABLE_BF16
+#include <tl_templates/ppu/hggc_bf16_fallbacks.h>
+#endif
+
+extern "C" __global__ void kernel_kernel(const bfloat16_t* __restrict__ A, const bfloat16_t* __restrict__ B, float* __restrict__ C);
+extern "C" __global__ void __launch_bounds__(512, 1) kernel_kernel(const bfloat16_t* __restrict__ A, const bfloat16_t* __restrict__ B, float* __restrict__ C) {
+  extern __shared__ __align__(1024) uchar buf_dyn_shmem[];
+  void* a = ((void*)((char*)buf_dyn_shmem + 0));
+  void* b = ((void*)((char*)buf_dyn_shmem + 65536));
+  float c[128];
+  #pragma unroll
+  for (int i = 0; i < 32; ++i) {
+    float broadcast_var = 0x0p+0f/*0.000000e+00*/;
+    *(float4*)(c + (i * 4)) = make_float4(broadcast_var, broadcast_var, broadcast_var, broadcast_var);
+  }
+  tl::aiu_load((&(((bfloat16_t*)a)[((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 5) * 1024)])), A, 8192, 4096, 128, 16, 8192, 0, ((((int)blockIdx.y) * 256) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 5) * 16)), 0, tl::AiuPrefetch::kLLC128B);
+  tl::aiu_load((&(((bfloat16_t*)b)[((((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) & 127) >> 5) * 4096) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 7) * 1024))])), B, 8192, 4096, 128, 16, 8192, ((((int)blockIdx.x) * 512) + (((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) & 127) >> 5) * 128)), ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 7) * 16), 0, tl::AiuPrefetch::kLLC128B);
+  tl::cp_async_commit();
+  for (int ki = 0; ki < 63; ++ki) {
+    __syncthreads();
+    tl::aiu_load((&(((bfloat16_t*)a)[((((ki + 1) & 1) * 16384) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 5) * 1024))])), A, 8192, 4096, 128, 16, 8192, ((ki * 128) + 128), ((((int)blockIdx.y) * 256) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 5) * 16)), 0, tl::AiuPrefetch::kLLC128B);
+    tl::aiu_load((&(((bfloat16_t*)b)[(((((ki + 1) & 1) * 16384) + (((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) & 127) >> 5) * 4096)) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 7) * 1024))])), B, 8192, 4096, 128, 16, 8192, ((((int)blockIdx.x) * 512) + (((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) & 127) >> 5) * 128)), (((ki * 64) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 7) * 16)) + 64), 0, tl::AiuPrefetch::kLLC128B);
+    tl::cp_async_commit();
+    tl::cp_async_wait<1>();
+    __syncthreads();
+    {
+      bfloat16_t A_local[32];
+      bfloat16_t B_local[32];
+      for (int ki_1 = 0; ki_1 < 4; ++ki_1) {
+        for (int i_1 = 0; i_1 < 4; ++i_1) {
+          tl::tix_ldmatrix_swzl_x4((&(((bfloat16_t*)a)[(((((ki & 1) * 16384) + (((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) & 127) >> 5) * 4096)) + (i_1 * 1024)) + (ki_1 * 16))])), (&(A_local[(i_1 * 8)])), 0, (bool)0);
+        }
+        for (int i_2 = 0; i_2 < 4; ++i_2) {
+          tl::tix_ldmatrix_swzl_x4_trans((&(((bfloat16_t*)b)[(((((ki & 1) * 16384) + ((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 7) * 4096)) + (ki_1 * 1024)) + (i_2 * 16))])), (&(B_local[(i_2 * 8)])), 0, (bool)0);
+        }
+        for (int i_3 = 0; i_3 < 4; ++i_3) {
+          for (int j = 0; j < 4; ++j) {
+            tl::mma_sync<tl::DataType::kBFloat16, tl::DataType::kBFloat16, tl::DataType::kFloat32, 16, 16, 16, false, true>(reinterpret_cast<float*>(c + ((i_3 * 32) + (j * 8))), reinterpret_cast<const unsigned*>(A_local + (i_3 * 8)), reinterpret_cast<const unsigned*>(B_local + (j * 8)));
+          }
+        }
+      }
+    }
+  }
+  tl::cp_async_wait<0>();
+  __syncthreads();
+  {
+    bfloat16_t A_local_1[32];
+    bfloat16_t B_local_1[32];
+    for (int ki_2 = 0; ki_2 < 4; ++ki_2) {
+      for (int i_4 = 0; i_4 < 4; ++i_4) {
+        tl::tix_ldmatrix_swzl_x4((&(((bfloat16_t*)a)[((((((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) & 127) >> 5) * 4096) + (i_4 * 1024)) + (ki_2 * 16)) + 16384)])), (&(A_local_1[(i_4 * 8)])), 0, (bool)0);
+      }
+      for (int i_5 = 0; i_5 < 4; ++i_5) {
+        tl::tix_ldmatrix_swzl_x4_trans((&(((bfloat16_t*)b)[(((((__builtin_ppu_to_uniform_b32(((int)threadIdx.x)) >> 7) * 4096) + (ki_2 * 1024)) + (i_5 * 16)) + 16384)])), (&(B_local_1[(i_5 * 8)])), 0, (bool)0);
+      }
+      for (int i_6 = 0; i_6 < 4; ++i_6) {
+        for (int j_1 = 0; j_1 < 4; ++j_1) {
+          tl::mma_sync<tl::DataType::kBFloat16, tl::DataType::kBFloat16, tl::DataType::kFloat32, 16, 16, 16, false, true>(reinterpret_cast<float*>(c + ((i_6 * 32) + (j_1 * 8))), reinterpret_cast<const unsigned*>(A_local_1 + (i_6 * 8)), reinterpret_cast<const unsigned*>(B_local_1 + (j_1 * 8)));
+        }
+      }
+    }
+  }
+  #pragma unroll
+  for (int i_7 = 0; i_7 < 64; ++i_7) {
+    *(float2*)(C + (((((((((((int)blockIdx.y) * 1048576) + (((((int)threadIdx.x) & 127) >> 5) * 262144)) + ((i_7 >> 4) * 65536)) + ((i_7 & 1) * 32768)) + (((((int)threadIdx.x) & 31) >> 2) * 4096)) + (((int)blockIdx.x) * 256)) + ((((int)threadIdx.x) >> 7) * 64)) + (((i_7 & 15) >> 1) * 8)) + ((((int)threadIdx.x) & 3) * 2))) = *(float2*)(c + (i_7 * 2));
+  }
+}
+

@@ -14,6 +14,8 @@ import sys
 import tempfile
 import shutil
 
+from gtsim_copy_waits import precision_arguments, precision_flags
+
 from gtsim_region_model import default_profile
 
 
@@ -46,6 +48,7 @@ def main():
     parser.add_argument(
         "--fine-sim", type=Path, help="also run the native oracle for the bounded simulated cases"
     )
+    precision_arguments(parser)
     args = parser.parse_args()
     if args.max_ctas < 0 or (args.fine_sim and not args.max_ctas):
         parser.error("native comparisons require a positive --max-ctas")
@@ -72,6 +75,7 @@ def main():
     if not entries:
         parser.error("no TIR inputs found")
     protected = {args.profile.resolve()}
+    protected.update(p.resolve() for p in (args.pasm_file, args.pasm_receipt) if p)
     if args.cache_library:
         protected.add(args.cache_library.resolve())
     protected.update(p.resolve() for e in entries for p in (e["tir"], e["inputs"]) if p)
@@ -100,6 +104,7 @@ def main():
                 "--fallback",
                 "report",
             ]
+            command.extend(precision_flags(args))
             if args.cache_library:
                 command.extend(["--cache-library", str(args.cache_library)])
             for flag, value in (("--inputs", entry["inputs"]), ("--kernel", entry["kernel"])):
@@ -170,6 +175,11 @@ def main():
                         record["region_vs_fine_percent"] = (
                             summary["cycles"] / fine["total_cycles"] - 1
                         ) * 100
+            calibration = (summary.get("analysis") or {}).get("copy_calibration")
+            if calibration:
+                record["copy_calibration"] = {k: calibration[k] for k in (
+                    "mode", "status", "sync_origins", "calibrated_origins", "sync_bytes",
+                    "covered_bytes", "path_verified_origins", "cache_key")}
             record["region"] = summary
             results.append(record)
             print(entry["id"], summary.get("status"), summary.get("fallback_reason", ""), flush=True)

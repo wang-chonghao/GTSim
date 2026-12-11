@@ -2057,6 +2057,10 @@ class Extractor:
                 spans = [Span((view["allocation"],), a + offset, b + offset) for a, b in view["ranges"]]
                 entry.access(spans, region, write=write, release="D", local=True)
 
+    def loop_trial_inputs(self):
+        """Read-only inputs shared by speculative loop extractions."""
+        return self.ir, self.integer_constants
+
     def parameterized_loop(self, ref, env, count, lo):
         """Commit a repeated phase only after its state/initialization proofs.
 
@@ -2065,9 +2069,7 @@ class Extractor:
         The immutable source TIR is shared, rather than copied with each trial.
         """
         trial = copy(self)
-        trial.__dict__ = deepcopy(
-            self.__dict__, {id(self.ir): self.ir, id(self.integer_constants): self.integer_constants}
-        )
+        trial.__dict__ = deepcopy(self.__dict__, {id(obj): obj for obj in self.loop_trial_inputs()})
         try:
             trial.emit_parameterized_loop(ref, env, count, lo)
         except SequentialLoopRequired as error:

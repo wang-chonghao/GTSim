@@ -1,0 +1,187 @@
+{
+  "schema": "gtsim.copy-receipt.v1",
+  "bundle_sha256": "0489244170cdf9f8b70579dffa9fa72763ff8cfc0d204581ef2e741687e1c255",
+  "pasm_sha256": "03e316cc894662a78a9fe69b358a5f39868e109dd24c7d5240750e802824e41a",
+  "tilelang": "cd65f13dbffffef1d72fed6620c74886cb1ab877",
+  "target": "ppu_15",
+  "sdk": "hgcc 2.2.0-663c22",
+  "options": "-arch=ppu_15 -hgbin -O3 -lineinfo -std=c++20 --use_fast_math --keep -DPPU_DEFAULT",
+  "mapping": "device TIR source row = CTA * 32 + unrolled iteration * 4 + threadIdx.x // 32; contiguous 16 bytes per lane",
+  "kernels": {
+    "mhc_pre_gemm_sqrsum_tilelang_kernel": {
+      "parameters": [
+        {
+          "dtype": "bfloat16",
+          "shape": [
+            2048,
+            16384
+          ]
+        },
+        {
+          "dtype": "custom[tfloat32]",
+          "shape": [
+            24,
+            16384
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            2048,
+            24
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            2048
+          ]
+        }
+      ],
+      "copies": {
+        "op2": {
+          "lines": [
+            136,
+            407
+          ],
+          "warps": 4,
+          "rounds": 8,
+          "lane_bytes": 16,
+          "row_order": "round_then_warp",
+          "full_tile_guards": true,
+          "allocation": "global0",
+          "kind": "sync",
+          "device_nodes": [
+            512
+          ],
+          "load_addresses": [
+            "[0x0] @vreg[8:9]",
+            "[0xc00] @vreg[8:9]",
+            "[sreg19] @vreg[8:9]",
+            "[sreg20] @vreg[8:9]",
+            "[sreg21] @vreg[8:9]",
+            "[sreg22] @vreg[8:9]",
+            "[sreg23] @vreg[8:9]",
+            "[sreg24] @vreg[8:9]"
+          ],
+          "address_live_ins": [
+            "emsk",
+            "sreg14",
+            "sreg2",
+            "vreg10",
+            "vreg6",
+            "vreg7",
+            "vreg8",
+            "vreg9"
+          ]
+        },
+        "op6": {
+          "lines": [
+            688,
+            869
+          ],
+          "warps": 4,
+          "rounds": 8,
+          "lane_bytes": 16,
+          "row_order": "round_then_warp",
+          "full_tile_guards": true,
+          "allocation": "global0",
+          "kind": "sync",
+          "device_nodes": [
+            735
+          ],
+          "load_addresses": [
+            "[0x200] @vreg[28:29]",
+            "[0xc04] @vreg[28:29]",
+            "[sreg24] @vreg[28:29]",
+            "[sreg24] @vreg[28:29]",
+            "[sreg24] @vreg[28:29]",
+            "[sreg24] @vreg[28:29]",
+            "[sreg24] @vreg[28:29]",
+            "[sreg24] @vreg[28:29]"
+          ],
+          "address_live_ins": [
+            "emsk",
+            "sreg17",
+            "sreg18",
+            "sreg19",
+            "sreg2",
+            "sreg20",
+            "sreg21",
+            "sreg22",
+            "sreg23",
+            "vreg28",
+            "vreg29",
+            "vreg31",
+            "vreg32",
+            "vreg34",
+            "vreg35",
+            "vreg60",
+            "vreg62",
+            "vreg64",
+            "vreg65",
+            "vreg66",
+            "vreg67",
+            "vreg68",
+            "vreg69"
+          ]
+        },
+        "op12": {
+          "lines": [
+            1823,
+            2023
+          ],
+          "warps": 4,
+          "rounds": 8,
+          "lane_bytes": 16,
+          "row_order": "round_then_warp",
+          "full_tile_guards": true,
+          "allocation": "global0",
+          "kind": "sync",
+          "device_nodes": [
+            1079
+          ],
+          "load_addresses": [
+            "[0x400] @vreg[154:155]",
+            "[0xc08] @vreg[154:155]",
+            "[sreg12] @vreg[154:155]",
+            "[sreg13] @vreg[154:155]",
+            "[sreg27] @vreg[154:155]",
+            "[sreg28] @vreg[154:155]",
+            "[sreg29] @vreg[154:155]",
+            "[sreg30] @vreg[154:155]"
+          ],
+          "address_live_ins": [
+            "emsk",
+            "sreg12",
+            "sreg13",
+            "sreg17",
+            "sreg18",
+            "sreg19",
+            "sreg2",
+            "sreg20",
+            "sreg21",
+            "sreg22",
+            "sreg23",
+            "sreg27",
+            "sreg28",
+            "sreg29",
+            "sreg30",
+            "sreg35",
+            "vreg154",
+            "vreg155",
+            "vreg59",
+            "vreg60",
+            "vreg62",
+            "vreg64",
+            "vreg65",
+            "vreg66",
+            "vreg67",
+            "vreg68",
+            "vreg69"
+          ]
+        }
+      }
+    }
+  }
+}

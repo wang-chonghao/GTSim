@@ -43,6 +43,30 @@ def memory_program(size=1024, access="read", repeat=2, ctas=1):
 
 
 class MemoryTests(unittest.TestCase):
+    def test_cache_hits_are_attributed_to_distinct_allocations(self):
+        from gtsim_region_model import Program
+        from gtsim_region_runtime import Simulator
+
+        doc = memory_program(256, repeat=1)
+        doc['allocations']['other'] = dict(doc['allocations']['data'])
+        doc['views']['other'] = dict(doc['views']['data'], allocation='other')
+        doc['phases'][0]['regions'][0]['reads'] = ['data', 'other']
+        op = doc['templates'][0]['operations'][0]
+        op['path'] = 'l2'
+        doc['templates'][0]['operations'].append(dict(op, id='other_read', allocation='other'))
+        sim = Simulator(Program(doc, profile()))
+        sim.memory.cache('L2', 0).fill('data', [(0, 128)])
+        stats = sim.run()['memory_stats']
+        self.assertEqual(stats['L2:allocation:data:hit_bytes'], 128)
+        self.assertEqual(stats['L2:allocation:data:miss_bytes'], 128)
+        self.assertEqual(stats['L2:allocation:other:hit_bytes'], 0)
+        self.assertEqual(stats['L2:allocation:other:miss_bytes'], 256)
+        for level in ('L2', 'LLC'):
+            for kind in ('hit_bytes', 'miss_bytes'):
+                self.assertEqual(stats[level + ':' + kind],
+                                 sum(stats[level + ':allocation:' + name + ':' + kind]
+                                     for name in ('data', 'other')))
+
     def test_repeated_byte_access_preserves_cache_work_and_atomic_updates(self):
         for size in (4, 132, 256):
             for access in ("read", "write", "atomic_add"):

@@ -5,6 +5,11 @@
 不是复现指令发射、scoreboard 或所有编译器调度细节，也不保证是严格的硬件性能上界。
 `--model legacy` 仅用于回放原有区域模型；warp 入口的执行语义保持独立。
 
+Tile 调度器按 CU 分别仲裁 Cube、SIMD、SFU 和 SHFL。同一后端在计算服务期间独占；
+已就绪且所需后端均空闲的任务按提交顺序开始。单计算后端的流水 tile 从首次计算服务
+到最后一次计算服务保留该后端，包括矩阵稳态和收尾计算。最后的结果返回时延只约束消费者。
+不同 CU、不同计算后端可以并行，TSM 与片外存储通路仍按带宽竞争。
+
 新编译任务可以使用 [双层 tile IR 输入包](tile-ir-bundle.md)：在 LayoutInference 后、
 归约物化前直接提取语义，最终 device IR 补充通路与物理分配。`gtsim_region.py` 自动识别
 该输入包，下面的原有 device-TIR 命令仍保持兼容。两种前端的覆盖边界分别报告。
@@ -87,6 +92,12 @@ LLC 返回同时消耗共享全片预算与 CE 方向上限，不能把这两个
 
 `delay`、`drain_cycles` 的旧固定成本不收费。明确声明的流式反馈仍从实际服务/到达路径推导
 最小递推间隔，不能借由删除固定成本消除真实数据依赖。
+
+双层 IR 的矩阵区域现在可使用 `execution: pipeline`：从 lower IR 的 fragment load/MMA
+关系推导首批到达、稳态资源服务和末批消费者收尾，避免把整个 A/B tile 读完设为所有 Cube
+工作的共同前置条件。矩阵读字节按实际 warp 片段请求计重，不能只用唯一 tile 大小。
+这是 basic roofline 流水摘要，不新增逐指令调度；其余区域仍竞争同一 TSM/Cube 预算。
+说明见 [区域流水协议](tile-region-model.md#成本与流水近似)，回归见 `tests/region_matrix_pipeline.py`。
 
 ## 保留的算法边界与限制
 

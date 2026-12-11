@@ -136,6 +136,20 @@ add→exp→mul 时稳态 VALU 是 add 和 mul 的服务之和。
 `execution: stream` 与 `evidence` 是输入作者提供的实际流水假设，运行器没有证明编译器采用了该安排。
 非流水小图使用 `execution: dag, chunks: 1`；顺序重复应使用迭代与反馈边。
 
+`execution: pipeline, chunks: 1` 用于 basic 模型中已经证明可流水的、非均匀资源区域。
+`operations` 表示首批输入的真实服务与到达延迟；`steady_operations` 表示剩余读算工作，
+按物理资源累加后并发竞争；`drain_operations` 表示最后一批消费者的资源服务。
+三部分工作互不重复，最终消费者仍占用 Cube/VALU 等资源，不能用免费完成标记代替。
+各部分的总 FLOP/字节及实际服务由运行器再次守恒检查。缓存事件不得放入这种摘要。
+
+双层 IR 的 shared→fragment→MMA 路径会展开有界编译期内循环，仅用于统计与证明，
+不会在运行期创建 warp 节点。统计包括所有活跃 warp 的重复片段读取；首个 MMA 的
+片段定义确定首批字节，最后一次读取的消费者确定收尾工作。不同 clone 必须给出一致统计，
+机器分型必须与配置分型整除对齐，且总计算量必须与语义 tile 一致。
+外部 TSM buffer 的 RAW/WAR/WAW、异步完成和累加器反馈边不变。
+这是首批—稳态—收尾的 roofline 近似，不模拟逐指令发射或寄存器 scoreboard；
+未知指令、条件域或缺失片段生产者会保留并报告保守边界，不以任意删除边方式证明重叠。
+
 `execution: chunk_stream` 中的操作列表包含全部有界 chunk，工作量只计一次。
 每块访问实际的 KVD/L2/LLC/HBM，经过容量、命中、替换、地址锁、背压和共享带宽仲裁；
 消费者只在该块前驱完成后就绪。因此部分命中可以与其他块的 miss 重叠，不能对整个搬运区域

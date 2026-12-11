@@ -35,6 +35,27 @@ def seal(bundle):
 
 
 class BundleTests(unittest.TestCase):
+    def test_verified_sync_copy_waits(self):
+        from gtsim_copy_waits import read_evidence, lower_copy_waits
+
+        bundle = load("coverage/mhc_pre_gemm")
+        profile = Profile(default_profile(), model="basic")
+        plan = BundleCompiler(bundle, profile, evidence=read_evidence(bundle["bundle_sha256"], "pasm")).plans["op12"]
+        self.assertFalse(BundleCompiler(bundle, profile).plans)
+        rows = [warp[0] for row in plan["addresses"] for warp in row]
+        read = dict(id="input", kind="memory", access="read", path="kvd", repeat=1,
+                    allocation=plan["spec"]["allocation"], ranges=rows, logical_bytes=16384, depends=[])
+        store = dict(id="output", kind="port", port="TSM", bytes=16384, depends=["input"])
+        split = lower_copy_waits([read, store], plan)
+        for i, row in enumerate(rows):
+            load_op, store_op = split[2*i:2*i+2]
+            self.assertEqual(load_op["ranges"], [row])
+            self.assertEqual(load_op["depends"], [] if i < 4 else [split[2*(i-4)]["id"]])
+            self.assertEqual(store_op["depends"], [load_op["id"]])
+        self.assertEqual(sum(op["bytes"] for op in split[1::2]), store["bytes"])
+        with self.assertRaisesRegex(ValueError, "load/store pair"):
+            lower_copy_waits([dict(read, path="l2"), store], plan)
+
     def test_compiled_layout_coordinates_match_affine_interpreter(self):
         class InterpretedLayout:
             def __init__(self, *args):
@@ -168,7 +189,13 @@ class BundleTests(unittest.TestCase):
         for name, read_bytes, tsm_bytes in (("fill_shared", 512, 1028), ("fill_fragment", 4, 0)):
             doc = self.documents[name]
             regions = doc["phases"][0]["regions"]
-            producer, fill, overwrite, output = regions
+            templates = {t["id"]: t for t in doc["templates"]}
+            # Completion fences are explicit zero-service regions now. Keep
+            # checking the four data operations and their completion ordering.
+            data_regions = [r for r in regions if any(
+                o["kind"] != "delay" or o.get("cycles", 0) != 0
+                for o in templates[r["template"]]["operations"])]
+            producer, fill, overwrite, output = data_regions
             self.assertTrue(fill["reads"])
             self.assertIn(producer["id"], {d["region"] for d in fill["depends"]})
             self.assertIn(fill["id"], {d["region"] for d in overwrite["depends"]})
@@ -331,9 +358,10 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(sum(a["bytes"] for a in doc["allocations"].values() if a["storage"] == "tsm"), 10240)
         summary = Program(doc, self.profile).summary()
         # Each iteration: A(FP8) and B(FP4) global -> TSM; B unpack
-        # reads 2048 B and writes 4096 B; MMA reads 5120 B. Final
+        # reads 2048 B and writes 4096 B; lowered warp fragment reads
+        # total 10240 B (not the 5120 unique operand bytes). Final
         # BF16 output crosses TSM twice. Sub-byte reads are not doubled.
-        self.assertEqual(summary["work"]["bytes:TSM"], 144 * (160 * (3072 + 2048 + 4096 + 5120) + 2 * 8192))
+        self.assertEqual(summary["work"]["bytes:TSM"] + summary["work"]["bytes:MATRIX_TSM_READ"], 144 * (160 * (3072 + 2048 + 4096 + 10240) + 2 * 8192))
         self.assertEqual(summary["work"]["requested_bytes:read"], 144 * 160 * (3072 + 128 + 32))
         self.assertEqual(summary["work"]["requested_bytes:write"], 256 * 2304 * 2)
         cube = 0
@@ -342,13 +370,16 @@ class BundleTests(unittest.TestCase):
             for r in phase["regions"]:
                 t = ts[r["template"]]
                 cube += phase["iterations"] * sum(
-                    2 * prod(op["mnk"]) for op in t["operations"] if op["kind"] == "cube"
+                    2 * prod(op["mnk"]) for field in ("operations", "steady_operations", "drain_operations")
+                    for op in t.get(field, []) if op["kind"] == "cube"
                 )
         self.assertEqual(cube * 144, 2 * 256 * 2304 * 5120)
         steady = next(p for p in doc["phases"] if p["iterations"] > 1)
         self.assertEqual(steady["iterations"], 79)
         self.assertGreater(steady["window"], 1)
-        self.assertLess(len(doc["templates"]), 40)
+        data_templates = [t for t in doc["templates"] if any(
+            o["kind"] != "delay" or o.get("cycles", 0) != 0 for o in t["operations"])]
+        self.assertLess(len(data_templates), 40)
 
     def test_corrupt_and_mixed_artifacts_rejected(self):
         b = load("gemm_aiu_on")

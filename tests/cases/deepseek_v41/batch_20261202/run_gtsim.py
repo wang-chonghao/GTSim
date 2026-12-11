@@ -70,6 +70,8 @@ def one(case,args):
             command+=['--cache-library',str(args.cache_library)]
         if args.profile:
             command+=['--profile',str(args.profile)]
+    from gtsim_copy_waits import precision_flags
+    command+=precision_flags(args)
     steps.append(('simulate',command))
     for stage,cmd in steps:
         save(folder/(stage+'.command.json'),cmd)
@@ -96,7 +98,10 @@ def one(case,args):
 
 
 def main():
+    sys.path.insert(0,str(Path(__file__).resolve().parents[4]/'scripts'))
+    from gtsim_copy_waits import precision_arguments
     p=argparse.ArgumentParser(description=__doc__)
+    precision_arguments(p)
     p.add_argument('action',choices=['plan','run','_export'])
     p.add_argument('out',type=Path,nargs='?')
     p.add_argument('--gtsim-root',type=Path,default=HERE.parents[3])

@@ -1,0 +1,157 @@
+{
+  "schema": "gtsim.copy-receipt.v1",
+  "bundle_sha256": "7b681a1dc18de17730e763be2878a2c5901b0741d85e28851ba92589b50ea4b5",
+  "pasm_sha256": "acb2e191d870749425e2d5ac354888c4ce07b5ad1a1d0e1972a2e7838bda3685",
+  "tilelang": "cd65f13dbffffef1d72fed6620c74886cb1ab877",
+  "target": "ppu_15",
+  "sdk": "hgcc 2.2.0-663c22",
+  "options": {
+    "tilelang": {
+      "tl.disable_aiu_lower": false,
+      "tl.disable_ldmat_swzl": false,
+      "tl.enable_fast_math": true
+    },
+    "sdk": "ppu_15, line information present. Full hgcc command not archived."
+  },
+  "source_sha256": "7b154dab601cc32ee6b1799edd7a5d46a230c99b580de3b8072e1b5e450c97d5",
+  "mapping": "attn-fast-q128kv64s2w8, Q then K/V prologue (two slots) and K/V prefetch, AIU descriptor and source-line review. Path only.",
+  "kernels": {
+    "kernel_kernel": {
+      "parameters": [
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            1,
+            10240,
+            128
+          ]
+        },
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            1,
+            10240,
+            128
+          ]
+        },
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            1,
+            10240,
+            128
+          ]
+        },
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            1,
+            10240,
+            128
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            1,
+            1,
+            10240,
+            8
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            1,
+            1,
+            10240,
+            8
+          ]
+        }
+      ],
+      "copies": {
+        "op0": {
+          "kind": "aiu",
+          "device_nodes": [
+            842
+          ],
+          "lines": [
+            368,
+            368
+          ],
+          "source_line": 38
+        },
+        "op4": {
+          "kind": "aiu",
+          "device_nodes": [
+            964
+          ],
+          "lines": [
+            402,
+            402
+          ],
+          "source_line": 49
+        },
+        "op6": {
+          "kind": "aiu",
+          "device_nodes": [
+            1031
+          ],
+          "lines": [
+            429,
+            429
+          ],
+          "source_line": 51
+        },
+        "op8": {
+          "kind": "aiu",
+          "device_nodes": [
+            1101
+          ],
+          "lines": [
+            455,
+            455
+          ],
+          "source_line": 53
+        },
+        "op10": {
+          "kind": "aiu",
+          "device_nodes": [
+            1171
+          ],
+          "lines": [
+            478,
+            478
+          ],
+          "source_line": 55
+        },
+        "op15": {
+          "kind": "aiu",
+          "device_nodes": [
+            1479
+          ],
+          "lines": [
+            1184,
+            1184
+          ],
+          "source_line": 81
+        },
+        "op28": {
+          "kind": "aiu",
+          "device_nodes": [
+            2103
+          ],
+          "lines": [
+            2659,
+            2659
+          ],
+          "source_line": 183
+        }
+      }
+    }
+  }
+}

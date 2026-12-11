@@ -60,6 +60,41 @@ class Intervals:
         ranges[i:j] = [(start, stop)]
 
 
+class SingleIterationFrontier:
+    """One-lane DAG. Share its topology and keep only counters per resident CTA."""
+
+    @staticmethod
+    def topology(regions):
+        positions = {r["id"]: i for i, r in enumerate(regions)}
+        children = [[] for _ in regions]
+        counts = []
+        for i, region in enumerate(regions):
+            parents = {positions[d["region"]] for d in region["depends"] if not d["distance"]}
+            counts.append(len(parents))
+            for parent in parents:
+                children[parent].append(i)
+        return positions, children, counts
+
+    def __init__(self, topology):
+        self.positions, self.children, counts = topology
+        self.counts = counts.copy()
+        self.ready = [i for i, n in enumerate(counts) if n == 0]
+        self.total = len(counts)
+        self.completed = 0
+
+    def finish(self, state):
+        self.completed += 1
+        for child in self.children[self.positions[state.spec["id"]]]:
+            self.counts[child] -= 1
+            if self.counts[child] == 0:
+                self.ready.append(child)
+
+    def ready_instances(self):
+        ready, self.ready = self.ready, []
+        for index in sorted(ready):
+            yield 0, 0, index
+
+
 class Frontier:
     def __init__(self, phase, lanes):
         self.phase, self.lanes = phase, lanes

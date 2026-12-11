@@ -103,7 +103,8 @@ class RegisterSamples:
             values = tuple(context.get(v) for v in variables)
             if any(not isinstance(v, Address) for v in values):
                 return None
-            domain.append((context["tid"], context.get("vector_index", 0), values))
+            domain.append((context["tid"], context.get("vector_index", 0), values,
+                           context.get("__logical_domain", False), context.get("__thread_domain")))
         layout = tuple(self.extractor.local_sizes[p] for p in pointers)
         return (ref, tuple(self.extractor.extents), layout, tuple(domain)), weight
 

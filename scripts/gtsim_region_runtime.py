@@ -1,8 +1,8 @@
 """Event-driven fluid regions with parameterized dependency-ready loop domains.
 
 Resource work is measured in exclusive service cycles at the profile's rate.
-Jobs receive max-min fair fractions of their isolated speed, constrained by every
-physical resource they use. Latency timers hold no bandwidth or compute budget.
+Compute backends admit one service task per CU. Active jobs share bandwidth.
+Final result latency timers hold no bandwidth or compute budget.
 """
 
 from dataclasses import dataclass, field
@@ -10,7 +10,7 @@ from collections import defaultdict, deque
 import heapq
 import math
 
-from gtsim_region_model import require
+from gtsim_region_model import COMPUTE_BACKENDS, require
 
 
 def fair_rates(demands):
@@ -92,6 +92,8 @@ class RegionState:
     bulk_started: bool = False
     phase: int = 0  # Stable identity for background work after the CTA advances.
     operations_dirty: bool = True
+    remaining_compute_stages: int = 0
+    chain_steps: int = 0
 
 
 class CTA:
@@ -106,11 +108,16 @@ class CTA:
         self.frontier = None
 
     def refresh_frontier(self, phase):
-        from gtsim_region_frontier import Frontier
+        from gtsim_region_frontier import Frontier, SingleIterationFrontier
 
         changed = self.frontier is None
         if changed:
-            self.frontier = Frontier(phase, self.program.lanes)
+            if phase["iterations"] == 1 and self.program.lanes == 1:
+                if self.phase not in self.program.single_iteration_plans:
+                    self.program.single_iteration_plans[self.phase] = SingleIterationFrontier.topology(phase["regions"])
+                self.frontier = SingleIterationFrontier(self.program.single_iteration_plans[self.phase])
+            else:
+                self.frontier = Frontier(phase, self.program.lanes)
         for key, state in list(self.states.items()):
             if state.done:
                 self.frontier.finish(state)
@@ -130,7 +137,7 @@ class CTA:
         while self.phase < len(self.program.phases):
             phase = self.program.phases[self.phase]
             count, window = phase["iterations"], phase["window"]
-            if phase.get("window_kind", "semantic") == "software":
+            if phase.get("window_kind", "semantic") == "software" or (count == 1 and self.program.lanes == 1):
                 changed |= self.refresh_frontier(phase)
                 if self.frontier.completed < self.frontier.total:
                     return changed
@@ -251,6 +258,9 @@ class Simulator:
                 self.placement_queues[cu].append(number)
         self.cu_budgets = [defaultdict(int) for _ in self.cu_counts]
         self.jobs = {}
+        self.compute_waiters = [deque() for _ in self.cu_counts]
+        self.compute_owners = {}
+        self.compute_active = set()
         self.timers = []
         self.service = defaultdict(float)
         self.completed_regions = 0
@@ -300,10 +310,35 @@ class Simulator:
             result[resource] = amount
         return result
 
+    def start_job(self, key, job):
+        self.jobs[key] = job
+        if self.service_events:
+            self.service_events.add(key)
+
+    def try_start_compute(self, key, job, units, state):
+        if any(unit in self.compute_active or
+               (unit in self.compute_owners and self.compute_owners[unit] is not state)
+               for unit in units):
+            return False
+        self.compute_active.update(units)
+        if state.remaining_compute_stages:
+            for unit in units:
+                self.compute_owners[unit] = state
+        self.start_job(key, job)
+        return True
+
+    def admit_compute(self, cu):
+        queue = self.compute_waiters[cu]
+        for _ in range(len(queue)):
+            entry = queue.popleft()
+            if not self.try_start_compute(*entry):
+                queue.append(entry)
+
     def job(self, cta, state, work, tail, stage, callback, dynamic=False, fabric=None):
         self.sequence += 1
         key = self.sequence
         identity = dict(self.identity(cta, state), stage=stage)
+        units = tuple(f"cu{cta.cu}:{r[3:]}" for r in work if r in COMPUTE_BACKENDS and work[r])
         work = self.bind(work, cta.cu, key)
         if dynamic:
             for resource, amount in work.items():
@@ -311,20 +346,31 @@ class Simulator:
         self.emit("service_ready", identity, work_cycles=work)
 
         def service_complete():
+            if units:
+                self.compute_active.difference_update(units)
+                if state.remaining_compute_stages:
+                    state.remaining_compute_stages -= 1
+                    if not state.remaining_compute_stages:
+                        for unit in units:
+                            del self.compute_owners[unit]
+                self.admit_compute(cta.cu)
             self.emit("service_complete", identity, result_delay=tail)
             self.timer(tail, callback)
 
         duration = max(work.values(), default=0)
         if duration:
-            self.jobs[key] = Job(
+            job = Job(
                 duration,
                 {r: w / duration for r, w in work.items()},
                 service_complete,
                 identity,
                 (fabric[0], fabric[1] / duration) if fabric else None,
             )
-            if self.service_events:
-                self.service_events.add(key)
+            if units:
+                if not self.try_start_compute(key, job, units, state):
+                    self.compute_waiters[cta.cu].append((key, job, units, state))
+            else:
+                self.start_job(key, job)
         else:
             service_complete()
 
@@ -345,6 +391,14 @@ class Simulator:
             if not cta.ready(state):
                 return False
             state.started = True
+            state.remaining_compute_stages = template.serial_compute_stages
+            phase = cta.program.phases[state.phase]
+            if ((phase["id"], state.spec["id"]) in cta.program.folded_chains
+                    and (self.program.ctas > 1 or cta.program.lanes > 1 or len(phase["regions"]) > 1)):
+                # Folding is a graph-size optimization. Preserve the original
+                # scheduling opportunities if another task can contend for the FU.
+                state.chain_steps = template.chunks
+                state.remaining_compute_stages = 0
             self.emit("ready", self.identity(cta, state), depends=state.spec["depends"])
             changed = True
         # Once started, only this region's own operation completions can
@@ -367,14 +421,27 @@ class Simulator:
                     self.job(cta, state, op.service, op.tail, "first:" + op.name, callback)
                 changed = True
         if len(state.done_ops) == len(template.operations) and not state.bulk_started:
+            if state.chain_steps:
+                state.chain_steps -= 1
+                if not state.chain_steps:
+                    self.finish_region(cta, state)
+                else:
+                    state.started_ops.clear()
+                    state.done_ops.clear()
+                    state.operations_dirty = True
+                    self.dirty_ctas.add(cta.number)
+                return True
             state.bulk_started = True
+            def finish_pipeline():
+                self.job(cta, state, template.drain_service or {}, template.drain,
+                         "drain", lambda: self.finish_region(cta, state))
             self.job(
                 cta,
                 state,
                 template.bulk,
-                template.drain,
+                0 if template.drain_service else template.drain,
                 "steady",
-                lambda cta=cta, state=state: self.finish_region(cta, state),
+                finish_pipeline if template.drain_service else lambda cta=cta, state=state: self.finish_region(cta, state),
             )
             changed = True
         return changed
@@ -554,6 +621,7 @@ class Simulator:
             )
         return dict(
             model=self.model,
+            compute_scheduling="exclusive-per-cu",
             cycles=self.time,
             compute_cycles=self.compute_end,
             drain_cycles=self.time - self.compute_end,

@@ -14,11 +14,13 @@ from gtsim_region_model import require
 from gtsim_region_tir import Extractor, Address, BoundValue, ZERO, SpecializationRequired
 from gtsim_region_pipeline import infer_pipeline
 from gtsim_region_aggregate import aggregate_register_chains
+from gtsim_matrix_pipeline import resource_pipeline
 from gtsim_tilelang import ELEMENT_BITS, INTEGER_TYPES, dtype_shape
 from gtsim_tile_bundle import validate, select_kernel, prepare_semantic, implementation_summary
 from gtsim_scalar import ScalarEvaluator
 from gtsim_region_samples import RegisterSamples
 from gtsim_reduction_groups import ReductionGroups
+from gtsim_copy_waits import bind_evidence, calibrate, read_evidence
 
 
 class TileExtractor(Extractor):
@@ -52,11 +54,13 @@ class TileExtractor(Extractor):
         )
         self.reduction_audits = []
         self.region_origins = {}
+        self.copy_sites = {}
         self.boundaries = []
         self.reducers = {}
         self.reducer_seeds = {}
         self.open_groups, self.groups = [], []
         self.layouts = {}
+        self.pointwise_replicas = {}
         self.buffer_ids = {
             ptr: identity for identity, ptr in semantic.document.get("buffer_origins", {}).items()
         }
@@ -132,6 +136,11 @@ class TileExtractor(Extractor):
                     self.row_axes[self.ir.data(self.ir.data(src[0])["buffer"])["data"]] = remaining[0]
                     self.row_axes[self.ir.data(self.ir.data(dst[0])["buffer"])["data"]] = 0
 
+    def loop_trial_inputs(self):
+        # These physical address maps are built before the kernel walk. Both
+        # sides of a speculative loop see exactly the same logical layout.
+        return (*super().loop_trial_inputs(), self.shared_layouts)
+
     def geometry(self, ptr, starts, width, groups=None, access_bytes=None):
         view = super().geometry(ptr, starts, width, groups, access_bytes)
         if self.scope(ptr) not in ("shared", "shared.dyn") or view in self.physical_views:
@@ -154,7 +163,7 @@ class TileExtractor(Extractor):
                 "symbolic shared translation through a nonlinear layout needs a residue proof",
             )
             layout = self.shared_layouts[ptr]
-            addresses = {p for a, b in v["ranges"] for logical in range(a, b) for p in layout[logical]}
+            addresses = {p for a, b in v["ranges"] for logical in range(a, b) for p in layout.get(logical, ())}
             v["ranges"] = [list(pair) for pair in union((p + offset, p + offset + 1) for p in addresses)]
         else:
             # No layout_map entry means the compiler kept the declared linear
@@ -579,6 +588,23 @@ class TileExtractor(Extractor):
                 )
             ]
         self.traffic(operations, dest, True, deps)
+        # A logical parallel store to a distributed register fragment may execute
+        # on several lanes per element. Charge arithmetic only; views and copy
+        # bytes still describe the original addresses.
+        if environments[0].get("__logical_domain") and "__thread_id" not in environments[0]:
+            if ref not in self.pointwise_replicas:
+                layout = self.layouts.get(d["buffer"])
+                copies = 1
+                if layout is not None and self.ir.kind(layout) == "tl.Fragment":
+                    copies = self.ir.scalar(self.ir.data(layout)["replicate_size"], {})
+                self.pointwise_replicas[ref] = copies
+            copies = self.pointwise_replicas[ref]
+            if copies > 1:
+                require(all("__thread_domain" not in e or len(e["__thread_domain"]) == self.threads
+                            for e in environments), "masked fragment replicas require physical lane mapping")
+                for operation in operations:
+                    if operation["kind"] == "vector":
+                        operation["replicas"] = copies
         sample = dict(operations=operations, reads=sorted(reads | self.address_reads), writes=[dest])
         self.register_samples.put(key, sample)
         return sample
@@ -847,9 +873,20 @@ class TileExtractor(Extractor):
                 indices.extend(ir.data(load["indices"]))
         env = self.value_control(ref, indices, env)
         ops, reads, writes = [], set(), set()
+        matrix_pipeline = None
+        copy_site = None
         if name == "tl.tileop.copy":
             require(len(args) == 2, f"semantic origin {self.origin}: unsupported copy parameters")
-            asynchronous = self.details()["aiu"] or self.details()["other_async"]
+            detail = self.details()
+            asynchronous = detail["aiu"] or detail["other_async"]
+            buffers = [ir.data(ir.data(ir.call(arg)[1][0])["buffer"]) for arg in args]
+            src_scope, dst_scope = [self.scope(b["data"]) for b in buffers]
+            if src_scope == "global" and dst_scope.startswith("shared"):
+                kinds = detail["copy_kinds"]
+                require(len(kinds) == 1, f"{self.origin}: ambiguous or missing global-to-TSM data flow")
+                copy_site = dict(origin=self.origin, kind=kinds[0], semantic_node=ref,
+                                 device_nodes=detail["device_nodes"], vector_bits=detail["vector_bits"],
+                                 dtype=buffers[0]["dtype"])
             self.copy_operations(args, env, ops, reads, writes, "l2" if asynchronous else "kvd")
         elif name == "tl.tileop.atomicadd":
             require(len(args) == 2, "unsupported atomic tile parameters")
@@ -926,15 +963,13 @@ class TileExtractor(Extractor):
                 self.details()["matrix_types"] == [dtype],
                 "semantic/lower GEMM dtype mismatch; extra lowering conversion needs an explicit replacement rule",
             )
-            deps = self.traffic(ops, a) + self.traffic(ops, b)
-            self.add_operation(
-                ops,
-                "cube",
-                deps,
-                dtype=dtype,
-                output_dtype=out,
-                mnk=[self.constant(x, env) for x in args[5:8]],
-            )
+            schedule = self.details().get("matrix_pipeline")
+            if schedule is not None:
+                matrix_pipeline = resource_pipeline(schedule, m, n, k, dtype, out)
+                ops = matrix_pipeline["operations"]
+            else:
+                deps = self.traffic(ops, a) + self.traffic(ops, b)
+                self.add_operation(ops, "cube", deps, dtype=dtype, output_dtype=out, mnk=[m, n, k])
             reads.update([a, b])
             if not self.constant(args[9], env):
                 reads.add(c)
@@ -983,29 +1018,43 @@ class TileExtractor(Extractor):
                 dict(origin=self.origin, region=self.templates[-1]["id"], **g) for g in groups
             )
             return
-        elif name == "tirx.ptx_commit_group":
-            require(not args, f"semantic origin {self.origin}: unsupported commit parameters")
-            if self.open_groups:
-                self.groups.append(self.open_groups)
-                self.open_groups = []
-            return
-        elif name == "tirx.ptx_wait_group":
-            require(len(args) == 1, f"semantic origin {self.origin}: unsupported wait parameters")
-            count = self.constant(args[0], env)
-            require(count >= 0, "negative async wait count")
-            groups = self.groups[: max(0, len(self.groups) - count)]
-            self.groups = self.groups[len(groups) :]
-            if groups:
-                parents = [r for group in groups for r in group]
-                self.fence = self.emit(ref, [], set(), set(), extra=parents)
+        elif name in ("tirx.ptx_commit_group", "tirx.ptx_wait_group"):
+            self.async_control(ref, name, [self.constant(arg, env) for arg in args])
             return
         else:
             self.fail(ref, "unsupported semantic tile operation " + name)
         emitted = self.emit(ref, ops, reads, writes)
+        if matrix_pipeline is not None:
+            require(emitted != "capture", "matrix resource pipeline cannot be captured as pointwise work")
+            self.templates[-1].update(matrix_pipeline)
+        elif name == "tl.tileop.gemm":
+            self.boundaries.append(dict(region=emitted, category="matrix",
+                reason="conservative whole-tile boundary: " + str(self.details().get("matrix_boundary"))))
+        if copy_site and emitted != "capture":
+            copy_site["zero_fill_elements"] = sum(op["elements"] for op in ops if op.get("op") == "fill")
+            self.copy_sites[emitted] = copy_site
         if name == "tl.tileop.copy" and (self.details()["aiu"] or self.details()["other_async"]):
             if self.in_parameter_loop:
                 raise SpecializationRequired("tile async groups require concrete loop state", axes=(3,))
             self.open_groups.append(emitted)
+            # CTA synchronization joins synchronous work, not the completion
+            # of every outstanding async copy. Its explicit wait still owns
+            # that completion dependency.
+            self.async_regions.add(emitted)
+
+    def async_control(self, ref, name, args):
+        if name == "tirx.ptx_commit_group":
+            require(not args, "unexpected async commit arguments")
+            if self.open_groups:
+                self.groups.append(self.open_groups)
+                self.open_groups = []
+            return
+        require(len(args) == 1 and args[0] >= 0, "invalid async wait count")
+        cutoff = max(0, len(self.groups) - args[0])
+        parents = [r for group in self.groups[:cutoff] for r in group]
+        del self.groups[:cutoff]
+        if parents:
+            self.fence = self.emit(ref, [], set(), set(), extra=parents)
 
     def reducer_update(self, ref, environments):
         environments = self.execution_environments(ref, environments)
@@ -1099,7 +1148,17 @@ class TileExtractor(Extractor):
         elif kind == "tirx.AttrStmt" and ir.data(d["attr_key"]) == "gtsim.origin":
             previous = self.origin
             self.origin = ir.scalar(d["node"], {})
+            fences = self.details().get("shared_fences", {})
+            if fences.get("entry"):
+                self.emit(ref, [], set(), set(), barrier=True)
+                self.boundaries.append(dict(region=self.fence, category="compiler_completion",
+                                            reason="unconditional lower-IR entry shared fence; zero instruction cost"))
             self.walk(d["body"], env, in_loop)
+            for name, args in self.details().get("trailing_controls", []):
+                if name == "tirx.tvm_storage_sync":
+                    self.emit(ref, [], set(), set(), barrier=True)
+                else:
+                    self.async_control(ref, name, args)
             self.origin = previous
         elif kind == "tirx.For" and d["kind"] == 1:
             self.parallel_body(ref, [env])
@@ -1155,6 +1214,7 @@ class TileExtractor(Extractor):
             "Tile arithmetic is charged once from semantic domains; lower reduction communication is a supplement, not duplicate arithmetic.",
             "Logical pointwise streaming is a microarchitecture exploration approximation, not a claim about emitted instruction scheduling.",
             "Each semantic memory expression charges its effective-byte union; packed sub-byte values and broadcasts do not multiply physical bytes by scalar consumer count.",
+            "Matrix shared-to-register requests are counted from lower-IR fragment loads across participating warps, including repeated addresses; proven matrix regions use resource fill/steady/drain, not a whole-operand read barrier.",
             "Fill/reducer initialization evaluates its scalar value once per semantic invocation, then broadcasts; explicit Let-bound values are reused, separate expression occurrences are not implicitly CSE'd.",
             physical["register_source"],
             "Whole-row reduction completion and physical workspace reuse are preserved; unsupported semantic/physical mappings reject prediction.",
@@ -1179,7 +1239,7 @@ class BundleCompiler:
     Only validated source structure and pure physical layout maps are reused.
     """
 
-    def __init__(self, bundle, profile, inputs=None, kernel=None):
+    def __init__(self, bundle, profile, inputs=None, kernel=None, *, evidence=None):
         require(profile.basic, "dual-stage tile input currently supports the basic microarchitecture model")
         require(
             not inputs or all(isinstance(v, list) for v in inputs.values()),
@@ -1190,8 +1250,18 @@ class BundleCompiler:
         self.semantic, self.device, self.origins = select_kernel(stages, self.associations, kernel)
         self.envelope = prepare_semantic(self.semantic, self.device)
         self.implementation = implementation_summary(self.device, self.origins)
+        for item in self.implementation["operations"].values():
+            schedule = item.get("matrix_pipeline")
+            if schedule:
+                key = f"cube.{schedule['dtype']}.float32"
+                grain = [int(x) for x in profile.values[key].split()[:3]]
+                if any(a % b for a, b in zip(schedule["mnk"], grain)):
+                    item["matrix_pipeline"] = None
+                    item["matrix_boundary"] = "lowered instruction does not align with configured Cube granularity"
         self.reduction_groups = ReductionGroups(self.semantic, self.device, self.origins, self.implementation)
         self.shared_layouts = {}
+        self.metadata, self.plans = bind_evidence(bundle, self.semantic, self.device,
+                                                  self.implementation, evidence)
 
     def compile(self, coordinates=None, concrete_loops=False):
         extractor = TileExtractor(
@@ -1208,6 +1278,7 @@ class BundleCompiler:
             periodic=True,
         )
         aggregate_register_chains(result, self.profile, extractor.control_regions)
+        calibrate(result, extractor.copy_sites, self.metadata, self.plans)
         result["analysis"]["origin_associations"] = self.associations
         result["analysis"]["bundle_sha256"] = self.bundle["bundle_sha256"]
         result["analysis"]["compiler_provenance"] = self.bundle["provenance"]
@@ -1228,8 +1299,21 @@ def compile_bundle_specialized(
     return BundleCompiler(bundle, profile, inputs, kernel).compile(coordinates, concrete_loops)
 
 
-def compile_bundle(bundle, profile, inputs=None, kernel=None):
-    compiler = BundleCompiler(bundle, profile, inputs, kernel)
+def compile_bundle(bundle, profile, inputs=None, kernel=None, *, accumulator_evidence=None, pasm=None,
+                   dsl_precision="standard", pasm_file=None, pasm_receipt=None):
+    if (accumulator_evidence is None) != (pasm is None):
+        raise ValueError("accumulator_evidence and pasm must be provided together")
+    evidence = read_evidence(bundle["bundle_sha256"], dsl_precision, pasm_file, pasm_receipt)
+    result = _compile_bundle(bundle, profile, inputs, kernel, evidence)
+    if accumulator_evidence is not None:
+        from gtsim_accumulator_overwrite import apply_accumulator_overwrites
+
+        apply_accumulator_overwrites(result, accumulator_evidence, pasm)
+    return result
+
+
+def _compile_bundle(bundle, profile, inputs, kernel, evidence):
+    compiler = BundleCompiler(bundle, profile, inputs, kernel, evidence=evidence)
     try:
         return compiler.compile()
     except SpecializationRequired as error:
@@ -1240,4 +1324,4 @@ def compile_bundle(bundle, profile, inputs=None, kernel=None):
                 error = nested
         from gtsim_region_family import family_document
 
-        return family_document(bundle, inputs, kernel, profile, error)
+        return family_document(bundle, inputs, kernel, profile, error, evidence=evidence)

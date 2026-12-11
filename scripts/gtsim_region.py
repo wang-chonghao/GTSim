@@ -13,12 +13,13 @@ import shutil
 from time import perf_counter
 
 from gtsim_perf import peak_rss
+from gtsim_copy_waits import precision_arguments, evidence_paths
 from gtsim_region_model import Program, Profile, default_profile
 from gtsim_region_runtime import Simulator
 
 LIMITATIONS = [
     "Pure-compute streams pool steady service after the first chunk; cache streams retain bounded chunk DAGs.",
-    "FU sharing uses max-min isolated-speed fairness; cached traffic uses equal CE/direction NoC service.",
+    "Per-CU compute backends serve one task at a time; concurrent memory transfers share bandwidth.",
     "Admission charges effective-byte credits at visited cache levels only, not decoded hardware request counts.",
     "No cache-line rounding or MSHR merging; concurrent misses may fetch the same bytes independently.",
     "Automatic extraction retains conservative boundaries when streaming or periodic layouts cannot be proved.",
@@ -64,6 +65,8 @@ def main():
     )
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--emit-region", type=Path, help="save the analyzed region artifact")
+    parser.add_argument("--accumulator-evidence", type=Path, help="audited bundle/PASM hashes and GEMM PC ranges")
+    parser.add_argument("--pasm", type=Path, help="PASM paired with accumulator evidence")
     parser.add_argument("--inputs", type=Path, help="integer bindings for device TIR")
     parser.add_argument("--kernel", help="device PrimFunc selection")
     parser.add_argument("--fallback", choices=("error", "report", "fine"), default="error")
@@ -71,7 +74,12 @@ def main():
         "--sim", type=Path, help="native gtsim_ir executable for explicit whole-case fine fallback"
     )
     parser.add_argument("--progress", type=Path, help="periodic host progress for a full-grid run")
+    precision_arguments(parser)
     args = parser.parse_args()
+    if bool(args.accumulator_evidence) != bool(args.pasm):
+        parser.error("--accumulator-evidence and --pasm must be supplied together")
+    if args.dsl_precision == "standard" and (args.pasm_file or args.pasm_receipt):
+        parser.error("PASM inputs require --dsl-precision pasm")
     if args.cache_library and args.python_cache:
         parser.error("choose --cache-library or --python-cache")
     start = perf_counter()
@@ -81,6 +89,11 @@ def main():
 
     library = None if args.python_cache else args.cache_library or installed_library()
     paths = [args.input.resolve(), profile_path.resolve(), args.report.resolve()]
+    if args.pasm:
+        paths.extend((args.pasm.resolve(), args.accumulator_evidence.resolve()))
+    for artifact in (args.pasm_file, args.pasm_receipt):
+        if artifact:
+            paths.append(artifact.resolve())
     if args.trace:
         paths.append(args.trace.resolve())
     if args.emit_region:
@@ -108,21 +121,36 @@ def main():
         factory = cache_factory(library) if library else None
         bundled = document.get("schema") == "gtsim.tile.bundle.v1"
         automatic = "nodes" in document or bundled
+        if args.dsl_precision == "pasm":
+            if not bundled:
+                raise ValueError("PASM calibration requires a dual-stage tile bundle")
+            artifacts = evidence_paths(document["bundle_sha256"], args.pasm_file, args.pasm_receipt)
+            for output in (args.report, args.trace, args.emit_region, args.progress):
+                if output and output.resolve() in {path.resolve() for path in artifacts}:
+                    parser.error("output must not overwrite PASM evidence")
         try:
+            evidence = json.loads(args.accumulator_evidence.read_bytes()) if args.accumulator_evidence else None
+            pasm = args.pasm.read_bytes() if args.pasm else None
             if bundled:
                 from gtsim_region_tile import compile_bundle
 
                 inputs = json.loads(inputs_raw) if inputs_raw is not None else None
-                document = compile_bundle(document, profile, inputs, args.kernel)
+                document = compile_bundle(document, profile, inputs, args.kernel,
+                                          accumulator_evidence=evidence, pasm=pasm,
+                                          dsl_precision=args.dsl_precision, pasm_file=args.pasm_file,
+                                          pasm_receipt=args.pasm_receipt)
             elif automatic:
                 from gtsim_region_tir import compile_tir
 
                 inputs = json.loads(inputs_raw) if inputs_raw is not None else None
                 document = compile_tir(document, profile, inputs, args.kernel)
+            if evidence is not None and not bundled:
+                from gtsim_accumulator_overwrite import apply_accumulator_overwrites
+                apply_accumulator_overwrites(document, evidence, pasm)
             program = Program(document, profile)
             program.summary()
         except (ValueError, KeyError, TypeError) as error:
-            if not automatic:
+            if not automatic or args.dsl_precision == "pasm":
                 raise
             report = dict(
                 schema="gtsim.region.report.v2",
@@ -227,6 +255,10 @@ def main():
                 "gtsim_region_memory.py",
                 "gtsim_region_tir.py",
                 "gtsim_region_tile.py",
+                "gtsim_copy_waits.py",
+                "gtsim_accumulator_overwrite.py",
+                "gtsim_matrix_pipeline.py",
+                "gtsim_region_disk_cache.py",
                 "gtsim_reduction_groups.py",
                 "gtsim_tile_bundle.py",
                 "gtsim_tile_export.py",
@@ -312,11 +344,11 @@ def main():
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({k: report[k] for k in ("status", "accounting", "host")}, indent=2))
         if not args.validate_only:
-            print(
-                f"Region model: {report['cycles']:.6f} cycles ({report['microseconds']:.6f} us); uncalibrated"
-            )
+            calibration = (report["analysis"] or {}).get("copy_calibration")
+            detail = f"copy schedule {calibration['mode']} / {calibration['status']}" if calibration else "uncalibrated"
+            print(f"Region model: {report['cycles']:.6f} cycles ({report['microseconds']:.6f} us); {detail}")
         return 0
-    except (ValueError, KeyError, TypeError, OSError) as error:
+    except (ValueError, KeyError, TypeError, OSError, EOFError) as error:
         failure = dict(report or {}, status="failed", diagnostic=str(error))
         for key in ("cycles", "microseconds", "compute_cycles", "drain_cycles"):
             failure.pop(key, None)

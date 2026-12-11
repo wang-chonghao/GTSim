@@ -598,6 +598,11 @@ class Hierarchy:
             missing = ByteRanges(self.cache(level, request.cta.cu).probe(request.allocation, chunk))
             self.stats[level + ":miss_bytes"] += byte_count(missing)
             self.stats[level + ":hit_bytes"] += size - byte_count(missing)
+            # Attribute the same effective-byte probe to its source allocation.
+            # Observation only: no additional probe/fill or scheduling changes.
+            prefix = level + ":allocation:" + request.allocation
+            self.stats[prefix + ":miss_bytes"] += byte_count(missing)
+            self.stats[prefix + ":hit_bytes"] += size - byte_count(missing)
 
             def fetched():
                 self.fill_cache(

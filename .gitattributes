@@ -6,3 +6,5 @@
 /tuning/ppu15-skill-run-20261203/** -text whitespace=cr-at-eol,-blank-at-eof
 /tuning/ppu17-tune49-20261203/** -text whitespace=cr-at-eol,-blank-at-eof
 /tuning/ppu17-expanded-20261203/** -text whitespace=cr-at-eol,-blank-at-eof
+
+tests/cases/microarchitecture/ce_l2_gemm/results/benchmark-matrix-20261207/source/** -text whitespace=cr-at-eol,-blank-at-eof,-blank-at-eol

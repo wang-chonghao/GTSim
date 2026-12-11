@@ -5,6 +5,7 @@ Unsupported semantics are errors, not optimistic estimates or silent fallbacks.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 from math import isfinite, prod
 from pathlib import Path
 from gtsim_tilelang import ELEMENT_BITS
@@ -193,6 +194,11 @@ class Profile:
         raise ValueError(f"no profile cost for {op} {dtype} -> {output}")
 
     def port(self, port):
+        if port == "MATRIX_TSM_READ":
+            rate = (self.rate("matrix_tsm_read_bytes_per_cycle")
+                    if "matrix_tsm_read_bytes_per_cycle" in self.values
+                    else self.rate("shared_bytes_per_cycle"))
+            return [("cu:TSM", rate)], self.latency("shared_latency_cycles")
         # A zero-capacity CE cache is physically bypassed. CE_RETURN remains
         # the independent NoC endpoint constraint, not a cache SRAM port.
         if port in ("L2", "L2_WRITE") and self.count("local_cache_bytes", 0) == 0:
@@ -294,6 +300,7 @@ def operation(raw, profile):
             "logical_bytes",
             "conversion_pack",
             "rounding_groups",
+            "replicas",
         ),
         ("id", "kind"),
     )
@@ -371,7 +378,7 @@ def operation(raw, profile):
         fields(
             raw,
             common
-            | {"op", "dtype", "output_dtype", "elements", "grain_mode", "conversion_pack", "rounding_groups"},
+            | {"op", "dtype", "output_dtype", "elements", "grain_mode", "conversion_pack", "rounding_groups", "replicas"},
             ("op", "dtype", "elements"),
         )
         dtype = raw["dtype"]
@@ -391,7 +398,8 @@ def operation(raw, profile):
             sum(integer(n, "rounding group", 1) for n in groups) == elements,
             "rounding_groups must partition the operation elements",
         )
-        executed = sum(((n + grain - 1) // grain) * grain for n in groups)
+        replicas = integer(raw.get("replicas", 1), "executing fragment replicas", 1)
+        executed = replicas * sum(((n + grain - 1) // grain) * grain for n in groups)
         tail = profile.dependency(key, 1 / rate, tail)
         return Operation(
             name,
@@ -481,6 +489,21 @@ class Template:
     work: dict
     evidence: str
     repetitions: int = 1
+    drain_service: object = None
+    pipeline_operations: tuple = ()
+
+    @cached_property
+    def serial_compute_stages(self):
+        """Count service stages sharing a single backend in a streamed tile."""
+        if not self.bulk and not self.drain_service:
+            return 0
+        services = [op.service for op in self.operations] + [self.bulk, self.drain_service or {}]
+        stages = [COMPUTE_BACKENDS.intersection(r for r, w in service.items() if w)
+                  for service in services]
+        return sum(bool(stage) for stage in stages) if len(set().union(*stages)) == 1 else 0
+
+
+COMPUTE_BACKENDS = frozenset(("cu:CUBE", "cu:SIMD", "cu:SFU", "cu:SHFL"))
 
 
 def template(raw, profile, views):
@@ -493,19 +516,30 @@ def template(raw, profile, views):
             "operations",
             "execution",
             "evidence",
+            "copy",
             "drain_cycles",
             "drain_source",
             "recurrence_cycles",
             "recurrence_source",
             "recurrence",
+            "steady_operations",
+            "drain_operations",
         ),
         ("id", "view", "chunks", "operations", "execution", "evidence"),
     )
     name = label(raw["id"])
+    if "copy" in raw:
+        copy = raw["copy"]
+        fields(copy, ("origin", "kind"), ("origin", "kind"))
+        label(copy["origin"])
+        require(copy["kind"] in ("sync", "async", "aiu"), "invalid global-to-TSM transfer kind")
+        path = "kvd" if copy["kind"] == "sync" else "l2"
+        require(all(op.get("path") == path and op.get("access") == "read"
+                    for op in raw["operations"] if op["kind"] == "memory"), "copy route mismatch")
     require(raw["view"] in views, f"unknown template view {raw['view']}")
     chunks = integer(raw["chunks"], "chunks", 1)
     require(
-        raw["execution"] in ("stream", "chunk_stream") or (raw["execution"] == "dag" and chunks == 1),
+        raw["execution"] in ("stream", "chunk_stream") or (raw["execution"] in ("dag", "pipeline") and chunks == 1),
         "multiple chunks require an explicit stream assertion; use loop regions for sequential work",
     )
     operations = tuple(operation(op, profile) for op in raw["operations"])
@@ -517,6 +551,12 @@ def template(raw, profile, views):
     require(names and len(set(names)) == len(names), "empty/duplicate operation IDs")
     order = ordered_graph(names, {op.name: op.depends for op in operations})
     bulk, work = {}, {}
+    pipeline = raw["execution"] == "pipeline"
+    require(pipeline or not any(k in raw for k in ("steady_operations", "drain_operations")),
+            "pipeline service stages require execution=pipeline")
+    require(not pipeline or (profile.basic and not any(k in raw for k in
+            ("recurrence", "recurrence_cycles", "drain_cycles"))),
+            "resource pipelines require the basic model and explicit service stages")
     repetitions = 1 if raw["execution"] == "chunk_stream" else chunks
     require(
         raw["execution"] != "chunk_stream"
@@ -529,6 +569,27 @@ def template(raw, profile, views):
                 bulk[resource] = bulk.get(resource, 0) + (repetitions - 1) * value
         for unit, value in op.work.items():
             work[unit] = work.get(unit, 0) + repetitions * value
+    drain_service, pipeline_tail, pipeline_operations = {}, 0, []
+    if pipeline:
+        # The frontend proves a streamable region. Its first packet retains
+        # ordinary dependencies; steady work shares the real resource pools;
+        # the final consumers run after the last transfer. No cache events or
+        # arbitrary dependency edges may be silently pooled here.
+        require(raw.get("drain_operations"), "pipeline needs explicit final consumers")
+        require(all(op.memory is None for op in operations), "pipeline fill cannot hide cache events")
+        for field, service in (("steady_operations", bulk), ("drain_operations", drain_service)):
+            for item in raw.get(field, []):
+                require(item.get("kind") in ("port", "cube", "vector") and not item.get("depends"),
+                        "pipeline stages only accept dependency-free proven resource work")
+                op = operation(item, profile)
+                pipeline_operations.append(op)
+                require(not any(r.startswith("private:") for r in op.service), "pipeline has private pacing")
+                for resource, value in op.service.items():
+                    service[resource] = service.get(resource, 0) + value
+                for unit, value in op.work.items():
+                    work[unit] = work.get(unit, 0) + value
+                if field == "drain_operations":
+                    pipeline_tail = max(pipeline_tail, op.tail)
     recurrence = number(raw.get("recurrence_cycles", 0), "recurrence_cycles")
     if recurrence:
         label(raw.get("recurrence_source"))
@@ -559,6 +620,8 @@ def template(raw, profile, views):
         label(raw.get("drain_source"))
     if profile.basic:
         drain = 0
+    if pipeline:
+        drain = pipeline_tail
     return Template(
         name,
         raw["view"],
@@ -569,6 +632,8 @@ def template(raw, profile, views):
         work,
         label(raw["evidence"]),
         repetitions,
+        drain_service,
+        tuple(pipeline_operations),
     )
 
 
@@ -589,6 +654,7 @@ class Program:
         return coordinates(number, self.document["grid"], self.document.get("swizzle", 0))
 
     def __init__(self, document, profile):
+        self.single_iteration_plans = {}
         fields(
             document,
             (
@@ -651,6 +717,10 @@ class Program:
         for n in grid:
             integer(n, "grid", 1)
         self.document, self.profile = document, profile
+        self.folded_chains = {
+            (chain["phase"], chain["region"])
+            for chain in document.get("analysis", {}).get("register_chain_aggregation", {}).get("chains", ())
+        }
         self.ctas = prod(grid)
         self.lanes = integer(document["lanes"], "independent lanes/views", 1)
         self.cta = document["cta"]
@@ -941,7 +1011,8 @@ class Program:
                     (a + i * shift[3], b + i * shift[3]) for i in range(iterations) for a, b in ranges
                 )
         names = [r["id"] for r in regions]
-        require(names and len(names) == len(set(names)), "empty/duplicate region instance IDs")
+        region_ids = set(names)
+        require(names and len(names) == len(region_ids), "empty/duplicate region instance IDs")
         for r in regions:
             fields(
                 r,
@@ -975,7 +1046,7 @@ class Program:
                     ("region", "distance", "lanes", "view", "event", "reason"),
                 )
                 require(
-                    dep["region"] in names and dep["view"] in self.views, "unknown dependency region/view"
+                    dep["region"] in region_ids and dep["view"] in self.views, "unknown dependency region/view"
                 )
                 distance = integer(dep["distance"], "iteration distance")
                 require(distance < count or count == 1, "dependency distance outside iteration domain")
@@ -1091,7 +1162,7 @@ class Program:
                                 precedes(names[parent], name, 0),
                                 f"unordered alias access: {names[parent]} / {name} ({view})",
                             )
-        if not concurrent:
+        if not concurrent or count == 1:
             return
 
         # Require explicit RAW/WAR/WAW order, including overwrite after the last
@@ -1147,7 +1218,11 @@ class Program:
                 for op in t.operations:
                     for resource, amount in op.service.items():
                         if not resource.startswith("private:"):
-                            service[resource] = service.get(resource, 0) + factor * t.repetitions * amount
+                            service[resource] = service.get(resource, 0) + factor * amount
+                for stage in (t.bulk, t.drain_service or {}):
+                    for resource, amount in stage.items():
+                        if not resource.startswith("private:"):
+                            service[resource] = service.get(resource, 0) + factor * amount
         return {
             "ctas": self.ctas,
             "regions": regions,
@@ -1159,6 +1234,6 @@ class Program:
                 k: v for k, v in self.profile.values.items() if not self.profile.basic and k.startswith("dependency.")
             },
             "templates": len(self.templates),
-            "operation_templates": sum(len(t.operations) for t in self.templates.values()),
-            "cost_sources": sorted({op.source for t in self.templates.values() for op in t.operations}),
+            "operation_templates": sum(len(t.operations) + len(t.pipeline_operations) for t in self.templates.values()),
+            "cost_sources": sorted({op.source for t in self.templates.values() for op in t.operations + t.pipeline_operations}),
         }

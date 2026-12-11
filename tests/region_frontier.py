@@ -93,6 +93,21 @@ def times(events):
 
 
 class FrontierTests(unittest.TestCase):
+    def test_single_iteration_plan_preserves_full_grid_trace(self):
+        doc = independent(1, mixed=True, ctas=3)
+        optimized = run(doc)
+        class ReferenceFrontier:
+            @staticmethod
+            def topology(regions):
+                return dict(iterations=1, window=1, regions=regions)
+
+            def __new__(cls, phase):
+                return Frontier(phase, 1)
+
+        with patch("gtsim_region_frontier.SingleIterationFrontier", ReferenceFrontier):
+            reference = run(doc)
+        self.assertEqual(optimized, reference)
+
     def test_successor_wakeups_match_full_frontier_scan(self):
         progress = Simulator.progress_region
 

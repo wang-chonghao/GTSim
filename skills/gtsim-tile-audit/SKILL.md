@@ -1,50 +1,87 @@
 ---
 name: gtsim-tile-audit
-description: 核对 TileLang 算子的归档实现、device TIR 和 GTSim tile region DSL，并验证调度变换的语义。
+description: 校验 GTSim Tile DSL、adaptor 输出和寻优候选的语义、工作量、资源与流水。支持 SDK PASM 高精度搬运审计、映射回执生成与等待依赖复核。
 ---
 
-沿用 TileSim 的 tilelang_accuracy_validation 中“case → 拓扑 → 工作量 → 数据量 → 依赖 → 时间”的核对顺序。GTSim 的 region 记录地址与服务量，无法仅凭 validated 或时间接近实机证明数值一致。
+# GTSim DSL 校验
 
-1. 从 case.json、compile.json、inputs、source 和 ir/*.input.tir 确认实际入口、实参、轴顺序、dtype、累加精度、边界、子核及输出。源码里的默认 tile 可能不同于归档调用。核对 lowered TIR 的线程绑定、写回和同步。
-2. 用 scripts/gtsim_region.py 对归档 ir/*.json.gz 传入同一 --inputs 和必要的 --kernel，指定 --model basic --validate-only --emit-region 和 --report。检查完整 grid、CTA 数、分域与输入哈希；出现 unsupported 时记录具体子核及原因。多子核需要逐一验证。
-3. 从 TileLang 循环独立推导有效输出域、矩阵乘 FLOP、每个输入/输出的逻辑字节。检查 DSL 的 iterations、chunks、lanes、repeat、cube fragments 及实际地址并集。区分逻辑流量、重复读和缓存下层流量。核对 phase、RAW/WAR/WAW、async wait 与缓冲区生命周期。
-4. 针对候选给出逐项等价依据。CTA 重排需证明坐标双射、输出唯一写者、输入只读、无跨 CTA 依赖；split-K 原子累加等场景另查浮点次序。算术/布局变更需用能执行数值的实现对照参考，覆盖尾块、mask 和 dtype 舍入，记录容差。分别标明结构证明、数值实测和未验证项目。
+让 DSL 的计算、搬运和依赖对应到它声称描述的实现。validate-only、数值接近、时间接近、编译成功，都不能单独证明这一点。
+保持 tile roofline 抽象，不要求把模拟器改成逐指令仿真；用较低层编译证据校验汇总工作量、缓冲占用、路径与重要边界。
 
-## tile_1203 frontend review
-For semantic bundles, record the factory, arguments, bindings, exported IR and profile. Inspect thread-conditional producers and consumers for an explicit dependency. Check Bind expressions mixing logical axes and thread axes across all participating lanes. Compare branch coverage, address sets and reduction order before accepting any schedule. Record full launch timing separately from isolated CTA traces and stage estimates.
-## 按 TileSim 的 L0–L6 逐级核验
+## 先确定对象
 
-依据 tilesim/tilesim 的 docs/skills/tilelang_accuracy_validation/SKILL.md。沿用该流程中 case、tiling、拓扑、工作量、数据量、依赖、时间的顺序。以下证据来自 PPU 的 semantic bundle、device TIR、tile DSL 和 basic 模型；单独记录真实芯片的测量条件。
+- **算子契约**：实际 shape、layout/stride、输入/中间/输出 dtype、累加/舍入位置、mask、scale、动态整数绑定、全部子核。不能用源码默认值替代实际调用。
+- **实现**：指定 TileLang/C++ 源码、线程/warp/CTA 分工、分块、布局、预取和槽位。实现可以优化，算子契约不能悄悄变化。
+- **模型**：硬件 profile、未知参数假设、近似边界、缓存初态、CTA 放置和计时范围。源码事实与模型假设分开。
 
-| 层 | 操作与证据 | 不一致如何处理 |
+手写 DSL 没有源码时可先作理论候选；在声称实现可落地、选为后续实机对照或正式优化方案前，构造表达该调度的可编译实现并核对最终产物。
+用户明确只做架构假设实验时可以继续探索，但缺失证据不能变成“编译校验通过”。无实卡不妨碍离线编译审计，也不能因此声称数值实测通过。
+
+## 验收顺序
+
+| 层 | 必须核对 | 证据与处理 |
 |---|---|---|
-| L0 入口与输入 | 对齐 Python factory、实际调用参数、kernel 名、布局/stride、dtype、累加类型、所有子核、初始输出和整数控制输入。核对 bundle 的 semantic/physical 映射标识与文件哈希 | 同名不同 shape、路由或窗口分开建行；缺失实参标出影响的访问与子核 |
-| L1 分块 | 从源循环写出 M/N/K、head 分组、tile 尺寸、内部片段、尾块 predicate。区分有效输出、执行的对齐行和分配容量 | 有意改变 tile 时检查原与新分块的有效域并集，允许 padding 工作改变，记录原因 |
-| L2 拓扑 | 推导 grid、CTA 数与映射。对每个物理 CTA 解出逻辑坐标，检查覆盖、重复和越界。检查多 kernel 聚合范围和跨 CTA 通信 | 输出唯一写者可重排；有原子、共享状态或先后依赖时另查冲突与归约顺序 |
-| L3 运算 | 从有效循环独立计算 GEMM 的 2MNK、mask 后活动 K 块、向量元素、归约次数。分别核对 useful、executed 与填充开销 | 查 loop trip count、chunk、repeat、lanes、分组和被裁剪分支。不同 tile 的执行量可以不同，需解释差额 |
-| L4 地址与流量 | 展开源的基址、stride、逻辑坐标和 dtype 字节数。取首块、跨行块、尾块和非对齐块，核对每个 buffer 的读写区间及全体输出并集 | 分清逻辑字节、重复请求、每层缓存流量；服务端流量不能证明逻辑地址正确 |
-| L5 依赖 | 从每个输出反查其最后一个写者及所有生产者，检查 RAW/WAR/WAW、barrier、async wait、双槽复用和循环携带边；对原子核验证目标初始化 | 检查 issue 015 中线程条件生产值与混合 Bind 轴。必须验证活动线程及掩码覆盖；模板中出现 predecessor 不能单独证明覆盖充分 |
-| L6 时间 | 在相同 profile、输入及冷缓存下回放完整网格。核对 cycles/频率、每个子核与总耗时，并用同采样点流水解释异常 | 实机还有下发等成本，缺参数、缺子核及仅有单 CTA 时分别标注。禁止把时间接近当作数值证明 |
+| L0 入口 | factory、实参、布局、dtype链、子核和绑定 | case/source/inputs/compile记录及哈希；同名不同调用分开 |
+| L1 分块 | 输出域、物理搬运块、计算microtile、padding、mask | 有效域并集相同；实际执行量允许因实现变化，但须解释 |
+| L2 分工 | grid、CTA、warp/lane映射、重复读取、输出写者 | 坐标双射、覆盖和越界检查；模型放置不等于实机调度 |
+| L3 工作量 | useful/executed FLOP、各FU操作数、动态指令计数 | 从循环及编译产物独立推导；不能用DSL统计证明自身 |
+| L4 数据与资源 | 每级路径、逻辑请求、重复片段、缓冲同时存活与寄存器预算 | 对照编译器辅助校验；容量与有效服务量都要检查 |
+| L5 依赖 | RAW/WAR/WAW、异步完成、屏障、槽位复用、循环携带边 | 重叠须有独立资源/缓冲和可执行调度依据；检查首尾阶段 |
+| L6 时间 | 完整grid/所有子核、频率换算、资源下界、计时范围 | 同profile独立回放；分开硬件参数、抽象误差和实现差异 |
 
-### 独立数值验证
+### 编译证据是实现验收的一部分
 
-根据原算子定义实现参考计算，候选端按 DSL 的实际地址和写回顺序执行。固定随机种子，并使用能区分错位和广播错误的输入。整数/索引与要求精确的格式检查逐元素相等；浮点在运行前规定 dtype、舍入位置、rtol 和 atol，记录最大绝对误差、比较元素数及超差位置。对注意力保留 mask、在线归一化与概率转换，反向分别比较 dQ/dK/dV。MoE 对齐专家计数、有效行、padding、gate、up、down 和权重。检查零活动块、尾块和跨分组边界。结构证明仅适用于证明涉及的变换；性能型 DSL 缺少数值执行时须说明采用的数值重建及未覆盖路径。
+涉及高精度模式、PASM 回执、普通搬运并行度，或以搬运优化解释预测误差及候选收益时，在性能回放前执行 [PASM 搬运专项校验](references/pasm-copy-audit.md)。由 agent 独立核对编译来源、TSM 落点和寄存器依赖，逐个 origin 给出结论。普通 standard 初筛仍可只用双层 IR。
 
-### 在 tile_1203 中执行与归档
+对修改分块、线程分工、布局、搬运路径、融合或预取的候选，执行[编译器辅助校验](references/compiler-validation.md)：
 
-1. 对 tests/data/tile_bundles/coverage/cases.json 中的指定 factory 读取匹配 bundle 和 inputs.json 对应键。运行 python tuning_tile_1203/ppu15-1203/audit_bundles.py，检查 evidence/bundles.json 中 grid 与前端诊断。测试夹具的单 CTA 覆盖说明不能充当算子总耗时。
-2. 对实际的 device TIR 使用 python scripts/gtsim_region.py INPUT --model basic --inputs BINDINGS --kernel ENTRY --validate-only --emit-region REGION --report CHECK。没有动态绑定时省略 inputs。检查输出 schema、launch、各 phase 和模板，再去掉 validate-only 回放。若有多个设备入口，分别检查。
-3. 依据变换选择 check_forward.py、check_backward.py、check_moe.py 或 check_decode.py。前两者接受输出 JSON 路径，后两者输出 JSON 到标准输出。记录完整形状、dtype、数值阈值和执行环境。对显式服务估计标明算术、地址或缓存的代理项。
-4. 每个 case 记录 L0–L6 各层结论、证据路径、例外、当前提交/DSL 哈希及数值对照结果。分类为数值已验、结构已验、代理估计、失败或缺项。发现输出域遗漏、未初始化读取或缺少依赖时隔离该候选。报告应让读者能够从表格单元格回溯到候选、输入与回执。
+1. 冻结源码、实际编译参数、IR、生成设备代码、最终PASM和资源报告，保证属于同一次构建。
+2. 核对真实路径和FU操作；检查回退、融合、删除、额外转换、spill与同步。
+3. 核对动态工作量、每warp片段复用与重复、寄存器/TSM占用，再核对流水依赖。
+4. 将差异回填DSL，或修改实现后重新编译。相同tile/stage参数不足以认定实现相同。
 
-参考源：https://github.com/tilesim/tilesim/blob/master/docs/skills/tilelang_accuracy_validation/SKILL.md
+涉及搬运、流水或同步时，必须执行[完成依赖与回归检查](references/completion-boundaries.md)。检查事件顺序和DSL传递依赖，不接受“IR里有sync/wait名字”作为依赖已对齐的证明。同步自身成本可为零，所约束的完成顺序不能因此删除。
 
+可先用已核对公式剪枝和粗筛；每个被提升为新最佳、用于归因或转为实机候选的实现必须补齐受变更影响的编译核对。
+仅修改不影响机器代码的外部调度时，可复用绑定哈希的编译证据，但仍须验证新调度语义。
+编译器不可用时记录具体缺项，继续独立工作；不要跳过后将候选标为通过。
 
+### 资源与流量的底线
 
-## 工具入口与每轮复盘
+- 分开唯一地址字节、按活跃参与者重复的逻辑请求字节、每层缓存实际流量、寄存器分配字节。相同地址不是零成本，重复请求不自动等于HBM重复读取。
+- 容量按同时存活且实际持有的对象计：累加器、每warp片段、预取槽、转换临时值和编译开销。共享TSM不意味着共享线程寄存器。
+- 软件流水stage数不等于寄存器预取深度。异步命令、TSM槽、寄存器槽、在途数量、依赖延迟和II分别确认。
+- 检查峰值的范围、方向、dtype和单位。8-warp有效速率不直接充当整个CU的矩阵端口峰值；计数器活跃周期不等于含等待的节点区间。
+- 原型超容量且没有可执行spill路径时，不得以“只驻留1 CTA”绕过实现验收。真实编译器spill须报告并判断模型是否覆盖，不能省去流量。
+- 未知带宽、端口共享或广播仍是模型假设；不根据单次耗时反向抹去服务量来凑实测。
 
-开始前读取 [调优和审计工具索引](references/tuning-tools.md)，按算子契约选择入口。复用脚本时先核对其固定形状、布局、输入来源和上游引擎，迁移到新的 batch 必须替换实际绑定并重新核验。
+### 语义与数值
 
-每轮结束后，把有效候选、无收益候选、失败原因、正确性边界和可复现命令更新到本技能的 references/batch-20261203.md，并在后续轮次追加对应日期的回执索引。用完整网格的运行结果更新结论。每项保存输入与 DSL 哈希、有效 profile、所有候选及选择依据。
+按实际地址和写回顺序做结构/CPU参考检查；另记实卡数值结果。性能DSL无数值执行能力时，说明重建方法及未覆盖内容。
+使用能揭示错位、重复、遗漏和广播错误的非均匀输入；预先确定浮点容差，记录比较元素数与最大误差，抽样不可标全量。
 
-对于长时间运行，使用可恢复的后台进程并保存 stdout、stderr、进度和完成回执。仅在计时结果文件完整且通过审计后标为完成。非均匀 family 逐个保存分域 DSL，验证分区覆盖和唯一输出写者。允许对宿主编译或缓存数据结构加速，采用前以参考实现核对周期与流量。宿主耗时与 PPU 模拟耗时分别记录。
+- attention：mask、在线max/sum、旧输出重标定、P转换、LSE；反向分别检查dQ/dK/dV。
+- vector/reduce：行/组边界、活跃lane、shuffle/跨warp通信、舍入与合法重排范围。
+- MoE/gather：实际路由、重复/无效索引、padding、专家计数、scale分组、输出slot映射与乱序回填。
+- 多kernel/atomic：完整子核、初始输出、目标初始化、跨CTA依赖与允许的浮点顺序差异。
+- semantic bundle：factory、bindings、上下层IR关联；线程条件生产者、混合逻辑轴/线程轴的Bind必须覆盖实际消费者。
+
+## 证据与选优
+
+使用[验收回执模板](references/audit-receipt.md)分别记录语义、工作量/流量、资源、流水、编译、数值和时间结论。
+每项给出 pass / fail / pending / not_applicable、证据位置及适用范围；汇总不能掩盖子项失败。
+数值未实测与编译未验证是不同缺项，源码编译成功与DSL对齐也是不同结论。
+
+发现少算服务量、资源不可容纳、依赖错误或实现映射失配，隔离候选并撤销“可落地最佳”资格；保留历史回执。
+已知上述失配未修复前，不进入正式预测、实测精度比较或参数校准。为定位错误运行的诊断结果必须标为无效候选，不写入正式比较页。先修DSL并通过对应回归，再保持profile不变复跑；不以调参抵消构图错误。
+重做受影响对照，分清语义修正、实现调整和参数校准；不能同时全改后把收益归给某一个因素。
+历史 validated 不自动继承本流程的通过状态。用[回归场景](references/compiler-regressions.md)检查本轮决策。
+
+## 工具与归档
+
+对adaptor输入使用仓库实际的 scripts/gtsim_region.py：同一INPUT、--inputs（如需）、--kernel、--model basic --validate-only --emit-region --report；再回放完整grid。
+手写region走对应Program/runner，不能假装由TIR导入。
+涉及旧 tile_1203 实验时才读[工具索引](references/tuning-tools.md)，核对固定shape和真实入口，不能把演示case代替当前算子。
+
+候选目录保存source/IR/DSL/profile/回执与复现命令；多kernel或非均匀family逐项验证覆盖。
+每轮记录有效、无收益和失败候选及原因，宿主耗时与模拟耗时分开。历史批次在 references/batch-20261203.md，新增批次按日期归档；本次验收变化见[2026-12-07编译核查](references/batch-20261207-compiler-audit.md)。

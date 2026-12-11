@@ -273,7 +273,18 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--bindings", type=Path, help="JSON static factory arguments")
     parser.add_argument("--pass-configs", type=Path, help="JSON compiler pass options")
+    from gtsim_copy_waits import precision_arguments
+    precision_arguments(parser)
+    parser.add_argument("--emit-region", type=Path, help="also build and validate the region DSL")
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--kernel", help="select device symbol in multi-kernel bundles")
     args = parser.parse_args()
+    if (args.dsl_precision == "pasm" or args.profile or args.kernel) and not args.emit_region:
+        parser.error("DSL options require --emit-region")
+    if args.dsl_precision == "standard" and (args.pasm_file or args.pasm_receipt):
+        parser.error("PASM inputs require --dsl-precision pasm")
+    if args.emit_region and args.emit_region.resolve() == args.output.resolve():
+        parser.error("bundle and region paths must differ")
     bindings = json.loads(args.bindings.read_text()) if args.bindings else {}
     configs = json.loads(args.pass_configs.read_text()) if args.pass_configs else {}
     factory = runpy.run_path(str(args.factory))["make_prim_func"]
@@ -282,9 +293,22 @@ def main():
     with tvm.target.Target({"kind": "ppu", "arch": "ppu_15"}):
         prim = factory(**bindings)
     bundle = export(prim, args.output, bindings=bindings, pass_configs=configs)
+    extra = {}
+    if args.emit_region:
+        from gtsim_region_tile import compile_bundle
+        from gtsim_region_model import Profile, Program, default_profile
+
+        profile = Profile(args.profile or default_profile(), model="basic")
+        region = compile_bundle(bundle, profile, kernel=args.kernel, dsl_precision=args.dsl_precision,
+                                pasm_file=args.pasm_file, pasm_receipt=args.pasm_receipt)
+        Program(region, profile).summary()
+        args.emit_region.parent.mkdir(parents=True, exist_ok=True)
+        args.emit_region.write_text(json.dumps(region, separators=(",", ":")), encoding="utf-8")
+        extra.update(region=str(args.emit_region), copy_calibration=region["analysis"]["copy_calibration"])
     print(
         json.dumps(
             dict(
+                **extra,
                 output=str(args.output),
                 sha256=bundle["bundle_sha256"],
                 export_seconds=bundle["export_seconds"],

@@ -55,6 +55,18 @@ python scripts/gtsim_region.py bundle.json.gz --kernel SYMBOL --inputs inputs.js
 
 `--require-pasm-coverage` 会拦截识别到但未校验的全局读到 TSM 的搬运。它不负责证明所有向量指令、控制流和动态 spill 已经对齐。请同时查看 `analysis.copy_calibration`、`analysis.sdk_uncovered_transfers` 和 `analysis.sdk_refinements`。寄存器及栈信息只用作静态审计。一次汇编的映射不能复用于其他编译产物。
 
+## 快速阅读 DSL
+
+可在原有命令中加上 `--overview` 输出 Markdown。支持 `basic`、`calibrated` 和 `legacy`，不影响模拟。只想看图的结构时可与 `--validate-only` 一起使用。
+
+```sh
+python scripts/gtsim_region.py tests/data/tile_bundles/softmax8x1024.json.gz --model calibrated --validate-only --report build/check.json --emit-region build/softmax.json --overview build/softmax.md
+```
+
+优先看每个阶段的迭代次数、窗口和前驱。以 `r6…r69` 为例，它表示连续的 64 个区域，操作列给出每个区域的模板，前驱列列出所有成员的前驱并集。只有直接依赖的短链才用箭头，其他操作列出数量。前驱标记 `[i−1]` 表示上一轮的依赖，`all` 表示等待所有 lane。GM、TSM 和 Reg 后面的名字可直接在原始 JSON 的 allocations 中查到。特化程序只展示 CTA 0 所属版本。
+
+摘要不参与仿真。需要检查依赖距离、单个地址、等待证据或首尾分块时，使用同一次导出的 JSON。修改 IR、PASM 校验证据、整数输入和编译选项后应重新生成 DSL。
+
 ## 回归与速度对照
 
 固定同一份 DSL、模型模式和缓存后端，对照调度优化前后的完整结果。调度器预存模板入度及后继，只在事件完成时唤醒对应节点，同时就绪的任务按 DSL 原始顺序处理。用 `host.load_validate_seconds` 查看载入和校验，用 `host.simulate_output_seconds` 查看模拟和输出。纯仿真计时需在 Program 构造完成后单独测量 Simulator.run()，避免把编译和文件输出计入调度收益。

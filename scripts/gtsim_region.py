@@ -65,6 +65,7 @@ def main():
     )
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--emit-region", type=Path, help="save the analyzed region artifact")
+    parser.add_argument("--overview", type=Path, help="write a readable Markdown overview of the validated Tile DSL")
     parser.add_argument("--accumulator-evidence", type=Path, help="audited bundle/PASM hashes and GEMM PC ranges")
     parser.add_argument("--pasm", type=Path, help="PASM paired with accumulator evidence")
     parser.add_argument("--inputs", type=Path, help="integer bindings for device TIR")
@@ -106,6 +107,8 @@ def main():
         paths.append(args.trace.resolve())
     if args.emit_region:
         paths.append(args.emit_region.resolve())
+    if args.overview:
+        paths.append(args.overview.resolve())
     if args.inputs:
         paths.append(args.inputs.resolve())
     if args.progress:
@@ -137,7 +140,7 @@ def main():
             if not bundled:
                 raise ValueError("PASM calibration requires a dual-stage tile bundle")
             artifacts = evidence_paths(document["bundle_sha256"], args.pasm_file, args.pasm_receipt)
-            for output in (args.report, args.trace, args.emit_region, args.progress):
+            for output in (args.report, args.trace, args.emit_region, args.progress, args.overview):
                 if output and output.resolve() in {path.resolve() for path in artifacts}:
                     parser.error("output must not overwrite PASM evidence")
         try:
@@ -365,6 +368,12 @@ def main():
             peak_rss_bytes=peak_rss(),
             input_bytes=len(raw),
         )
+        if args.overview:
+            from gtsim_region_overview import render
+
+            overview = render(program)
+            args.overview.parent.mkdir(parents=True, exist_ok=True)
+            args.overview.write_text(overview, encoding="utf-8")
         report["status"] = "validated" if args.validate_only else "simulated"
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

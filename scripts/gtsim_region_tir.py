@@ -140,6 +140,7 @@ class Extractor:
         self.in_parameter_loop = False
         self.temporary_bytes = {}
         self.integer_values = {}
+        self.index_view_specs = {}
         self.address_reads = set()
         self.active_controls = set()
         self.stream_candidates = {}
@@ -231,8 +232,7 @@ class Extractor:
                 if isinstance(result, SpecializationRequired):
                     raise result
                 require(isinstance(result, Address), "undefined local integer control value")
-                view, _, _ = self.buffer_access(d, [env])
-                self.address_reads.add(view)
+                self.address_reads.add(self.index_view(ref, d, env, ptr, index))
         elif k in COMPARE or k in ("tirx.And", "tirx.Or", "tirx.Not", "tirx.Min", "tirx.Max"):
             a = self.scalar(d["a"], env)
             if a.shift == ZERO and ((k == "tirx.And" and not a.base) or (k == "tirx.Or" and a.base)):
@@ -377,6 +377,33 @@ class Extractor:
             require(0 <= value < extent, "integer address outside buffer")
             offset += value * stride
         return buffer["data"], offset * pack + env.get("vector_index", 0)
+
+    def index_view(self, ref, access, env, ptr, index):
+        """Share the proof of a scalar index location, never its loaded value.
+
+        integer_location checks indices for each use. For a direct local scalar
+        address the resulting slot and thread identify its full byte view.
+        A fresh table per evaluation prevents reuse across writes and masks.
+        """
+        views = env.get("__index_views")
+        if views is None or ptr in self.aliases:
+            return self.buffer_access(access, [env])[0]
+        if ref not in self.index_view_specs:
+            ir = self.ir
+            buffer = ir.data(access["buffer"])
+            self.index_view_specs[ref] = (
+                ir.kind(ptr) == "tirx.Var" and self.scope(ptr) == "local"
+                and access.get("dtype") == buffer["dtype"]
+                and dtype_shape(buffer["dtype"])[1] == 1
+                and not access.get("predicate")
+                and all(ir.kind(axis) != "tirx.Ramp" for axis in ir.data(access["indices"]))
+            )
+        if not self.index_view_specs[ref]:
+            return self.buffer_access(access, [env])[0]
+        key = ref, env["tid"], index, env.get("vector_index", 0)
+        if key not in views:
+            views[key] = self.buffer_access(access, [env])[0]
+        return views[key]
 
     def bound_view(self, bound, contexts):
         return self.bound_views((bound, context) for context in contexts)[0]
@@ -643,7 +670,18 @@ class Extractor:
         if len(shifts) != 1:
             raise SpecializationRequired("access has nonuniform outer-domain translation", starts)
         shift = next(iter(shifts))
-        ranges = union((a.base, a.base + width) for a in starts)
+        # A packed contiguous span has neither aliases nor overlapping
+        # lanes. Its union and multiplicity do not need an event sort.
+        begin = starts[0].base
+        packed = len(starts) == 1 or (
+            starts[-1].base == begin + (len(starts) - 1) * width
+            and all(a.base == begin + i * width for i, a in enumerate(starts))
+        )
+        if packed:
+            require(begin >= 0 and width > 0, "invalid effective byte range")
+            ranges = [(begin, begin + len(starts) * width)]
+        else:
+            ranges = union((a.base, a.base + width) for a in starts)
         alloc = "global" + str(self.ir.tensors[ptr]) if ptr in self.ir.tensors else "buffer" + str(ptr)
         lo, hi = self.bounds(Address(ranges[0][0], shift))[0], self.bounds(Address(ranges[-1][1], shift))[1]
         require(lo >= 0, "negative accessed address")
@@ -667,8 +705,7 @@ class Extractor:
         # A native vector request coalesces duplicate lane bytes within one
         # warp/sub-operation, but not across instructions or warps. Keep that
         # distinction while storing only interval multiplicities, not nodes.
-        if len(starts) == 1:
-            # One lane's adjacent vector parts have one common multiplicity.
+        if packed:
             layers = [(1, ranges)]
         else:
             layers = self.request_layers(starts, width, groups, access_bytes)

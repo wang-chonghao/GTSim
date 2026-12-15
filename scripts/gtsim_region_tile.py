@@ -182,10 +182,17 @@ class TileExtractor(Extractor):
 
     def contexts(self, environments, collective=False):
         result = []
+        # Uniform logical domains all use the same thread coordinates. Share
+        # only immutable axis bindings, never a per-element scalar memo.
+        axes = {self.axes[k]: Address(0) for k in ("threadIdx.x", "threadIdx.y", "threadIdx.z")
+                if k in self.axes}
         for i, env in enumerate(environments):
             thread = env.get("__thread_id", next(iter(env.get("__thread_domain", (0,)))))
-            context = self.thread_env(env, thread)
-            context.update(tid=0, __domain=i, __thread_id=thread)  # Fragment coordinates remain logical.
+            if thread == 0:
+                context = {**env, **axes, "tid": 0, "__domain": i, "__thread_id": 0, "__scalar_memo": {}}
+            else:
+                context = self.thread_env(env, thread)
+                context.update(tid=0, __domain=i, __thread_id=thread)
             result.append(context)
         return result
 
@@ -567,8 +574,10 @@ class TileExtractor(Extractor):
             self.fail(ref, "unsupported structured logical parallel statement")
 
     def pointwise_sample(self, ref, environments):
+        return self.sample_contexts(ref, environments, self.contexts(environments))
+
+    def sample_contexts(self, ref, environments, contexts):
         d = self.ir.data(ref)
-        contexts = self.contexts(environments)
         self.address_reads = set()
         self.select_controls(environments)
         key = self.register_samples.key(ref, contexts)
@@ -576,6 +585,10 @@ class TileExtractor(Extractor):
         if cached is not None:
             self.expression_writes, self.expression_barrier = set(), False
             return cached
+        if len(contexts) > 1:
+            index_views = {}
+            for context in contexts:
+                context["__index_views"] = index_views
         operations, reads = [], set()
         dest, dtype, width = self.buffer_access(d, contexts)
         deps = self.value_expression(d["value"], contexts, operations, reads)
@@ -665,7 +678,15 @@ class TileExtractor(Extractor):
                 for template in self.templates[before:]:
                     self.fusion_domains[template["id"]] = (dest, row)
             return
-        sample = self.pointwise_sample(ref, environments)
+        partition = len(environments) >= 256 and len(environments) % 128 == 0
+        if partition:
+            contexts = self.contexts(environments)
+            sample = self.sample_contexts(ref, environments, contexts)
+            # Address evaluation can emit local/control dependencies. In
+            # that case every chunk must rediscover its own producers.
+            replay_addresses = bool(self.address_reads)
+        else:
+            sample = self.pointwise_sample(ref, environments)
         name = self.emit(ref, sample["operations"], set(sample["reads"]), set(sample["writes"]))
         # Distinct per-element indices, not a kernel name, prove pointwise
         # in-place updates. Cross-index recurrences keep their completion edge.
@@ -702,11 +723,22 @@ class TileExtractor(Extractor):
                     reason="cross-index read/write dependence; no pointwise streaming proof",
                 )
             )
-        elif len(environments) >= 256 and len(environments) % 128 == 0:
-            self.stream_candidates[name] = [
-                self.pointwise_sample(ref, environments[i : i + 128])
-                for i in range(0, len(environments), 128)
-            ]
+        elif partition:
+            chunks = []
+            for i in range(0, len(environments), 128):
+                subset = contexts[i:i + 128]
+                domain = environments[i:i + 128]
+                if any("uniform" in ctx for ctx in subset):
+                    # A thread may reference its warp leader's scalar memo.
+                    # Keep that pair private to the new evaluation.
+                    chunks.append(self.pointwise_sample(ref, domain))
+                    continue
+                for j, ctx in enumerate(subset):
+                    ctx["__domain"] = j
+                    if replay_addresses:
+                        ctx["__scalar_memo"].clear()
+                chunks.append(self.sample_contexts(ref, domain, subset))
+            self.stream_candidates[name] = chunks
 
     def reduction(self, ref, args, env):
         source, dtype, count, shape = self.tile_view(args[0], env)

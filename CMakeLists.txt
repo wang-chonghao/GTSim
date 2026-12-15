@@ -90,7 +90,7 @@ if(BUILD_TESTING)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_tir.py $<TARGET_FILE:gtsim_ir> $<TARGET_FILE:gtsim_region_cache>)
     add_test(NAME tile_region_coverage
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_coverage.py)
-    foreach(extra IN ITEMS calibrated copy_waits copy_completion matrix_pipeline accumulator_overwrite)
+    foreach(extra IN ITEMS overview calibrated copy_waits copy_completion matrix_pipeline accumulator_overwrite)
       add_test(NAME tile_region_${extra}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_${extra}.py)
     endforeach()
@@ -161,7 +161,7 @@ install(FILES scripts/gtsim_region_events.py DESTINATION ${CMAKE_INSTALL_BINDIR}
 install(FILES scripts/gtsim_region_frontier.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_region_parameters.py scripts/gtsim_region_schema.py
   scripts/gtsim_region_profile.py scripts/gtsim_region_cost.py scripts/gtsim_region_calibration.py
-  scripts/gtsim_region_fills.py scripts/gtsim_sdk_refine.py DESTINATION ${CMAKE_INSTALL_BINDIR})
+  scripts/gtsim_region_overview.py scripts/gtsim_region_fills.py scripts/gtsim_sdk_refine.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_region_tile.py scripts/gtsim_tile_bundle.py scripts/gtsim_copy_waits.py
   scripts/gtsim_accumulator_overwrite.py scripts/gtsim_matrix_pipeline.py scripts/gtsim_region_disk_cache.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS scripts/gtsim_tile_export.py DESTINATION ${CMAKE_INSTALL_BINDIR})

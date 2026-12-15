@@ -83,26 +83,29 @@ def link_fragments(phase,idx,ts,warps):
     rt['evidence']='Second register publication after paired reads, retaining loop hazards'
 
 def expert(d,lines,first,end,spec):
-    ensure(d['grid'] in ([18,1,1],[18,8,1]) and d['cta']['warps']==4 and d['lanes']==1)
+    steps=sum(p['iterations']*sum(d['analysis']['region_origins'][r['id']] in
+              ('op14','op24','op32') for r in p['regions']) for p in d['phases'])
+    ensure(steps in (72,160) and d['grid'][0]*steps==2880)
+    ensure(d['grid'][1:] in ([1,1],[8,1]) and d['cta']['warps']==4 and d['lanes']==1)
     start,back=loop_bounds(lines,first,end,'BB0_3','s.cbr.az')
     block=list(instructions(lines,start,back))
-    cmp,=[y for i,x,y in block if x=='s.cmp.eq.i32' and y.endswith(', 0x9e')]
+    cmp,=[y for i,x,y in block if x=='s.cmp.eq.i32' and y.endswith(', '+hex(steps-2))]
     ensure(cmp.startswith('sreg2, ') and block[-1][2]=='sreg2, BB0_3')
     reg=cmp.split(', ')[1]
     counter='sreg[6:7]' if reg=='sreg6' else reg
     ensure(any(x.startswith('s.mov.b') and y==counter+', 0x0' for i,x,y in instructions(lines,first,start)))
     ensure(any(x.startswith('s.add.i') and y==counter+', '+counter+', 0x1' for i,x,y in block))
-    rows=visits(lines,first,end,[(start,back,158)])
+    rows=visits(lines,first,end,[(start,back,steps-2)])
     h=histogram(rows)
-    ensure(h['tsm.ld.mat.b32x4']==800 and h['v.mm.f32.f8.e4m3.e4m3.m16n16k32']==640)
-    ensure(h['v.mul.f32']==h['v.fma.f32.rtte']==5120)
-    ensure(h['v.cnvt.f32.f16']==5120 and h['v.pcnvt.e4m3x2.f32x2.rtte']==2560)
+    ensure(h['tsm.ld.mat.b32x4']==5*steps and h['v.mm.f32.f8.e4m3.e4m3.m16n16k32']==4*steps)
+    ensure(h['v.mul.f32']==h['v.fma.f32.rtte']==32*steps)
+    ensure(h['v.cnvt.f32.f16']==32*steps and h['v.pcnvt.e4m3x2.f32x2.rtte']==16*steps)
     ensure(h['v.pcnvt.bf16x2']==16)
     ensure(not any(x=='v.mov.b32' and y.endswith(', 0x0') for i,x,y,n in rows if i>=start))
-    ensure(sum(n for i,x,y,n in rows if x.startswith('vmem.ld.b8'))==2880)
-    ensure(sum(n for i,x,y,n in rows if x.startswith('vmem.ld.b32x'))==320)
+    ensure(sum(n for i,x,y,n in rows if x.startswith('vmem.ld.b8'))==18*steps)
+    ensure(sum(n for i,x,y,n in rows if x.startswith('vmem.ld.b32x'))==2*steps)
     ensure(sum(n for i,x,y,n in rows if x.startswith('vmem.st.b32x4'))==4)
-    ensure(h['v.cnvt.u32.u16']==h['v.cmp.lt.i16']==h['v.cmp.ne.i16']==2880)
+    ensure(h['v.cnvt.u32.u16']==h['v.cmp.lt.i16']==h['v.cmp.ne.i16']==18*steps)
     loads=[(i,n) for i,x,y,n in rows if x.startswith('vmem.ld.b8')]
     groups=[sp for sp in spec.values() if sp['kind']=='fragment_reads']
     ordered=sorted(groups,key=lambda sp:sp['lines'][0])
@@ -132,16 +135,16 @@ def expert(d,lines,first,end,spec):
                 t['operations']=[dict(id='overwrite',kind='delay',cycles=0,source='MMA has no accumulator input')]
                 t['evidence']='No explicit partial-result clear. Keep ordering and retain final accumulator initialization.'
                 clears+=phase['iterations']
-    ensure((pairs,post,clears)==(160,160,161))
+    ensure((pairs,post,clears)==(steps,steps,steps+1))
     l=ledger(d)[0]
     ensure(l['lane:fma']==l['lane:mul']==h['v.mul.f32']*128 and l['lane:add']==0)
-    ensure(l['cube_flop']==640*4*2*16*16*32 and l['port:MATRIX_TSM_READ']==800*4*512)
-    ensure(l['request:read']==160*(128*24+16*4*4+2*4*8))
-    ensure(l['port:TSM']==160*(128*(24+16+32))+16384 and l['request:write']==8192)
+    ensure(l['cube_flop']==4*steps*4*2*16*16*32 and l['port:MATRIX_TSM_READ']==5*steps*4*512)
+    ensure(l['request:read']==steps*(128*24+16*4*4+2*4*8))
+    ensure(l['port:TSM']==steps*(128*(24+16+32))+16384 and l['request:write']==8192)
     ensure(l['lane:fill']==4096)
-    return dict(loop=[start,back,158],static_visits_per_warp=dict(h),scale_rounds_per_warp=2880,
-                scale_lane_bytes_per_cta=2880*128,scale_request_bytes_per_cta=160*320,
-                scale_address_bytes_per_cta=160*160,
+    return dict(loop=[start,back,steps-2],static_visits_per_warp=dict(h),scale_rounds_per_warp=18*steps,
+                scale_lane_bytes_per_cta=18*steps*128,scale_request_bytes_per_cta=steps*320,
+                scale_address_bytes_per_cta=steps*160,
                 limitations=['masked conversion and address issue proxy','not all scalar/control instructions modeled',
                              'B and A cast publication pooled after per-warp chains',
                              'tail multiply/accumulate scheduled at tile boundaries','unverified hardware binary'])

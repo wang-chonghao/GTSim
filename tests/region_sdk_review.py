@@ -229,6 +229,23 @@ class Review(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(ref,new,r,r,file)
 
+    def test_masked_indexed_stream_preserves_every_zero_store(self):
+        from gtsim_sdk_refine import indexed_operations
+        spec = dict(lane_bytes=4,row_bytes=4,row_count=2)
+        write = dict(kind='port',port='TSM',id='store',bytes=4,depends=[])
+        tile = dict(execution='stream',chunks=2,operations=[write])
+        before = copy.deepcopy(tile)
+        self.assertEqual(indexed_operations(tile,spec,[-1,-1],0),0)
+        self.assertEqual(tile,before)
+        with self.assertRaisesRegex(ValueError,'missing indexed loads'):
+            indexed_operations(tile,spec,[-1,1],0)
+        with self.assertRaisesRegex(ValueError,'footprint'):
+            indexed_operations(dict(tile,chunks=3),spec,[-1,-1],0)
+        with self.assertRaisesRegex(ValueError,'footprint'):
+            indexed_operations(dict(tile,execution='chunk_stream'),spec,[-1,-1],0)
+        with self.assertRaisesRegex(ValueError,'explicit chunk'):
+            indexed_operations(dict(tile,operations=[dict(kind='memory'),write]),spec,[0,1],0)
+
     def test_contract_delta(self):
         ref=dict(analysis=dict(region_origins={},copy_calibration=dict(
             mode='standard',origins={},bundle_sha256='h',kernel='k',target='p',tilelang='t')),

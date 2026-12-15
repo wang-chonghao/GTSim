@@ -28,6 +28,8 @@ def describe(profile):
         "KVD": ("CU KVD", "tile consumer", "kvd_latency_cycles"),
         "TSM": ("TSM", "tile consumer", "shared_latency_cycles"),
     }
+    if p.calibration:
+        paths["MATRIX_TSM_READ"] = ("TSM", "matrix operands", "shared_latency_cycles")
     ports = {}
     for port, (src, dst, key) in paths.items():
         rates, latency = p.port(port)
@@ -36,6 +38,9 @@ def describe(profile):
             latency=dict(value=latency, unit="cycle", kind="incremental", excludes_service=True,
                          parameter=key, source=p.values["tile_latency_source"]),
             sharing="read/write shared" if port not in ("L2_WRITE", "CE_RETURN") else "directional ceiling")
+    if p.calibration:
+        for key in ("TSM", "MATRIX_TSM_READ"):
+            ports[key]["sharing"] = "directional ceilings and common normalized TSM budget"
     peaks = {}
     for key, value in p.values.items():
         if key.startswith("tile_peak.cube."):
@@ -59,7 +64,9 @@ def describe(profile):
                           "cta_barrier_result_latency_cycles", "memory_concurrency_policy"}]
     if p.count("local_cache_bytes", 0) == 0:
         ignored.extend(["local_cache_bytes_per_cycle", "local_cache_write_bytes_per_cycle", "local_cache_latency_cycles"])
-    return dict(model=p.model, capacities={name: dict(value=p.count(key, 0 if name == "L2" else 1), unit="B", scope=scope, parameter=key,
+    if p.calibration and p.calibration.dependency_latency:
+        ignored = [k for k in ignored if not k.startswith("dependency.")]
+    return dict(model=p.model, **({"calibration": p.calibration.report()} if p.calibration else {}), capacities={name: dict(value=p.count(key, 0 if name == "L2" else 1), unit="B", scope=scope, parameter=key,
                                                     source="shared device profile; see parameter provenance document")
                                          for name, (key, scope) in capacities.items()},
                 paths=ports, peaks=peaks,

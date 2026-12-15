@@ -87,13 +87,29 @@ class RegionState:
     spec: dict
     started: bool = False
     done: bool = False
-    started_ops: set = field(default_factory=set)
-    done_ops: set = field(default_factory=set)
+    pending: list = None
+    ready_ops: list = None
+    remaining_ops: int = 0
     bulk_started: bool = False
     phase: int = 0  # Stable identity for background work after the CTA advances.
     operations_dirty: bool = True
     remaining_compute_stages: int = 0
     chain_steps: int = 0
+
+    def reset_operations(self, template):
+        counts, _, roots = template.graph
+        self.pending = list(counts)
+        self.remaining_ops = len(counts)
+        self.ready_ops = list(roots)
+        self.operations_dirty = True
+
+    def completed(self, index, successors):
+        self.remaining_ops -= 1
+        for child in successors[index]:
+            self.pending[child] -= 1
+            if not self.pending[child]:
+                self.ready_ops.append(child)
+        self.operations_dirty = not self.remaining_ops or bool(self.ready_ops)
 
 
 class CTA:
@@ -391,44 +407,53 @@ class Simulator:
             if not cta.ready(state):
                 return False
             state.started = True
+            state.reset_operations(template)
             state.remaining_compute_stages = template.serial_compute_stages
+            # A result timer is not a reservation. In particular competing
+            # CTAs can execute while a short recurrence waits for its data.
+            if self.program.profile.calibration and any(op.tail and COMPUTE_BACKENDS.intersection(op.service)
+                                                        for op in template.operations):
+                state.remaining_compute_stages = 0
             phase = cta.program.phases[state.phase]
             if ((phase["id"], state.spec["id"]) in cta.program.folded_chains
-                    and (self.program.ctas > 1 or cta.program.lanes > 1 or len(phase["regions"]) > 1)):
+                    and (self.program.profile.calibration or self.program.ctas > 1 or cta.program.lanes > 1 or len(phase["regions"]) > 1)):
                 # Folding is a graph-size optimization. Preserve the original
                 # scheduling opportunities if another task can contend for the FU.
                 state.chain_steps = template.chunks
                 state.remaining_compute_stages = 0
             self.emit("ready", self.identity(cta, state), depends=state.spec["depends"])
             changed = True
-        # Once started, only this region's own operation completions can
-        # unlock another operation. Other work in the CTA cannot change it.
+        # All callbacks at one timestamp settle before dispatch. Original DSL
+        # order breaks ties, including joins released by different producers.
         state.operations_dirty = False
-        for op in template.operations:
-            if op.name not in state.started_ops and set(op.depends) <= state.done_ops:
-                state.started_ops.add(op.name)
+        _, successors, _ = template.graph
+        ready, state.ready_ops = state.ready_ops, []
+        if len(ready) > 1:
+            ready.sort()
+        for index in ready:
+            op = template.operations[index]
+            if self.trace:
                 self.emit("operation_ready", self.identity(cta, state), operation=op.name)
 
-                def callback(name=op.name, state=state, cta=cta):
-                    state.done_ops.add(name)
-                    state.operations_dirty = True
+            def callback(i=index, name=op.name):
+                state.completed(i, successors)
+                if self.trace:
                     self.emit("operation_complete", self.identity(cta, state), operation=name)
+                if state.operations_dirty:
                     self.dirty_ctas.add(cta.number)
 
-                if op.memory:
-                    self.memory.submit(cta, state, op.memory, callback)
-                else:
-                    self.job(cta, state, op.service, op.tail, "first:" + op.name, callback)
-                changed = True
-        if len(state.done_ops) == len(template.operations) and not state.bulk_started:
+            if op.memory:
+                self.memory.submit(cta, state, op.memory, callback)
+            else:
+                self.job(cta, state, op.service, op.tail, "first:" + op.name, callback)
+            changed = True
+        if not state.remaining_ops and not state.bulk_started:
             if state.chain_steps:
                 state.chain_steps -= 1
                 if not state.chain_steps:
                     self.finish_region(cta, state)
                 else:
-                    state.started_ops.clear()
-                    state.done_ops.clear()
-                    state.operations_dirty = True
+                    state.reset_operations(template)
                     self.dirty_ctas.add(cta.number)
                 return True
             state.bulk_started = True

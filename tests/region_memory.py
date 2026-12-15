@@ -247,8 +247,8 @@ class MemoryTests(unittest.TestCase):
 
     def test_relaxed_limits_are_stable_and_reported(self):
         doc = memory_program(65536, repeat=2, ctas=4)
-        baseline = simulate(doc)
-        hw = profile()
+        baseline = simulate(doc, profile(memory_concurrency_policy="relaxed"))
+        hw = profile(memory_concurrency_policy="relaxed")
         for prefix in ("cache", "local_cache", "kvd"):
             for suffix in ("_inflight_requests", "_queue_depth"):
                 hw.values[prefix + suffix] = str(int(hw.values[prefix + suffix]) * 10)

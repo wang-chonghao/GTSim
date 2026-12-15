@@ -1,4 +1,4 @@
-"""Effective-byte cache hierarchy for region events (no cache-line rounding).
+"""Hierarchy for effective-byte service with opt-in calibrated read fills.
 
 Admission credits are explicit byte windows derived from the profile's request
 limits and a declared request quantum. A tile consumes ceil(bytes/quantum)
@@ -262,6 +262,7 @@ class Request:
     quantum: int = 0
     keys: tuple = ()
     repetitions: int = 1
+    hazard_ranges: tuple = ()
 
 
 class Hierarchy:
@@ -279,6 +280,10 @@ class Hierarchy:
             and p.values["fabric_direction_policy"] == "equal_ready",
             "region hierarchy requires equal-CE/equal-ready-direction NoC arbitration",
         )
+        self.fills = None
+        if p.calibration:
+            from gtsim_region_fills import MissTracker
+            self.fills = MissTracker(self)
         self.caches = {}
         self.capacity = dict(
             LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes", 0), KVD=p.count("kvd_bytes")
@@ -342,6 +347,11 @@ class Hierarchy:
         # Address serialization is separate from cache-entry admission. No
         # downstream cache is reserved until a miss actually reaches it.
         request.chunk = ranges
+        request.hazard_ranges = ranges
+        if self.fills and operation["access"] in ("read", "atomic_add"):
+            from gtsim_region_fills import aligned
+            size = max(self.profile.calibration.line(level) for level in self.levels(request))
+            request.hazard_ranges = ByteRanges(aligned(ranges, size))
         self.pending.append(request)
         self.stats["submitted_bytes"] += byte_count(ranges) * request.repetitions
         self.stats["logical_submitted_bytes"] += operation.get(
@@ -364,7 +374,7 @@ class Hierarchy:
                 continue
             if request.operation["access"] == owner.operation["access"] == "read":
                 continue
-            if overlaps(request.ranges, owner.ranges):
+            if overlaps(request.hazard_ranges, owner.hazard_ranges):
                 return owner
         return None
 
@@ -609,7 +619,10 @@ class Hierarchy:
                     request, level, chunk, False, lambda: self.service(request, level, size, complete)
                 )
 
-            if missing:
+            if missing and self.fills:
+                self.fills.fetch(request, level, rest, missing,
+                                 lambda: self.service(request, level, size, complete))
+            elif missing:
                 self.read(request, rest, missing, fetched)
             else:
                 self.service(request, level, size, complete)
@@ -691,6 +704,7 @@ class Hierarchy:
 
     def drain(self):
         """Kernel memory-drain event, bounded independently of retired CTA state."""
+        require(not self.fills or not self.fills.pending, "drain with outstanding line fills")
         if self.profile.basic and self.writeback_hazards:
             self.writeback_hazards[0]["waiters"].append(self.drain)
             return

@@ -19,7 +19,7 @@ from gtsim_tilelang import ELEMENT_BITS, INTEGER_TYPES, dtype_shape
 from gtsim_tile_bundle import validate, select_kernel, prepare_semantic, implementation_summary
 from gtsim_scalar import ScalarEvaluator
 from gtsim_region_samples import RegisterSamples
-from gtsim_reduction_groups import ReductionGroups
+from gtsim_reduction_groups import ReductionGroups, fragment_slots
 from gtsim_copy_waits import bind_evidence, calibrate, read_evidence
 
 
@@ -41,6 +41,7 @@ class TileExtractor(Extractor):
             concrete_loops=concrete_loops,
         )
         self.semantic_ir = semantic
+        self.calibrated = bool(prepared and prepared.profile.calibration)
         self.width = self.lanes = 1
         self.extents[4] = 1
         self.implementation = (
@@ -61,6 +62,7 @@ class TileExtractor(Extractor):
         self.open_groups, self.groups = [], []
         self.layouts = {}
         self.pointwise_replicas = {}
+        self.fragment_threads = {}
         self.buffer_ids = {
             ptr: identity for identity, ptr in semantic.document.get("buffer_origins", {}).items()
         }
@@ -600,8 +602,18 @@ class TileExtractor(Extractor):
                 self.pointwise_replicas[ref] = copies
             copies = self.pointwise_replicas[ref]
             if copies > 1:
-                require(all("__thread_domain" not in e or len(e["__thread_domain"]) == self.threads
-                            for e in environments), "masked fragment replicas require physical lane mapping")
+                # A partitioned CTA can still include every physical owner of
+                # the fragment. Prove coverage before charging all replicas.
+                domains = {e["__thread_domain"] for e in environments if "__thread_domain" in e
+                           and len(e["__thread_domain"]) != self.threads}
+                if domains:
+                    layout = self.layouts[d["buffer"]]
+                    if layout not in self.fragment_threads:
+                        slots = fragment_slots(self.semantic_ir, layout)
+                        self.fragment_threads[layout] = {thread for thread, _ in slots}
+                    owners = self.fragment_threads[layout]
+                    require(owners and all(owners.issubset(domain) for domain in domains),
+                            "thread mask excludes fragment replica owners")
                 for operation in operations:
                     if operation["kind"] == "vector":
                         operation["replicas"] = copies
@@ -677,6 +689,10 @@ class TileExtractor(Extractor):
             )
             for read in indexed_reads
         )
+        if equal and name != "capture" and self.calibrated and all(
+            op["kind"] == "vector" for op in sample["operations"]
+        ):
+            self.templates[-1]["dependency_scope"] = "elementwise"
         if not equal:
             self.control_regions.add(name)
             self.boundaries.append(
@@ -1279,6 +1295,9 @@ class BundleCompiler:
         )
         aggregate_register_chains(result, self.profile, extractor.control_regions)
         calibrate(result, extractor.copy_sites, self.metadata, self.plans)
+        from gtsim_sdk_refine import refine, coverage
+        refine(result, self.metadata.get("refinements"), self.inputs)
+        coverage(result)
         result["analysis"]["origin_associations"] = self.associations
         result["analysis"]["bundle_sha256"] = self.bundle["bundle_sha256"]
         result["analysis"]["compiler_provenance"] = self.bundle["provenance"]

@@ -12,7 +12,7 @@ from gtsim_region_model import require
 from gtsim_tile_export import digest
 
 
-PARSER_VERSION = "copy-waits-v2"
+PARSER_VERSION = "copy-waits-v3"
 EVIDENCE = Path(__file__).resolve().parents[1] / "configs/compiler-evidence"
 
 
@@ -96,6 +96,12 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
     if isinstance(options, dict):
         require(options.get("tilelang") == provenance["pass_configs"] and options.get("sdk"),
                 "PASM compiler options mismatch")
+        flags = options["sdk"]
+        if isinstance(flags, (str, list)):
+            arches = [v for v in (flags.split() if isinstance(flags, str) else flags)
+                      if isinstance(v, str) and v.startswith("-arch=")]
+            require(all(v == "-arch=" + metadata["target"] for v in arches),
+                    "PASM architecture option mismatch")
     else:
         require(isinstance(options, str) and "-arch=" + metadata["target"] in options.split(),
                 "PASM architecture option mismatch")
@@ -134,14 +140,29 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
         except ValueError as exc:
             plan = dict(reason=str(exc))
         plans[origin] = dict(spec=spec, **plan)
+    from gtsim_sdk_refine import verify_supplements
+    refinements = verify_supplements(entry, lines, start, end, implementation, intervals)
+    require(not (plans.keys() & refinements.keys()), "duplicate PASM origin")
+    metadata["refinements"] = refinements
+    kernel_text = "\n".join(lines[start-1:end-1])
+    headers = [i for i, line in enumerate(lines[:start-1]) if line.strip().startswith(".kernel ")]
+    header = ""
+    if headers and lines[headers[-1]].split() == [".kernel",device.kernel]:
+        header = "\n".join(lines[headers[-1]:start-1])
+    metadata["register_evidence"] = dict(
+        vgpr=re.findall(r"\.r\.vreg_number\s+(\d+)", header),
+        stack=re.findall(r"\.e\.stack_size\s+(\d+)", header),
+        spill_annotations=len(re.findall(r"\d+-byte (?:Folded )?(?:Spill|Reload)", kernel_text)),
+        scope="static annotations only; no implicit occupancy changes or spill charges")
     return metadata, plans
 
 
-LOAD = re.compile(r"vmem\.ld\.b(8|16|32|64)(?:x(\d+))?")
+LOAD = re.compile(r"vmem\.ld\.b(8|16|32|64)(?:x(\d+))?(?:\.sign)?")
 STORE = re.compile(r"tsm\.st\.b(8|16|32|64)(?:x(\d+))?")
 REG = re.compile(r"vreg(?:\[(\d+):(\d+)\]|(\d+))")
 # Only these side instructions have reviewed effects within a copy slice.
-ALU = set("""s.mov.b32 s.or.b32 s.lop.emsk v.mov.b32 v.madl.i32 v.shll.b32 v.and.b32
+ALU = set("""s.and.b32 s.add.i32 s.shll.b32 s.cnvt.u32.u16 s.mull.i32
+v.bfe.b32 v.cmp.eq.i32 v.cnvt.bf16.f32.rtte v.cnvt.u64.u32 v.xor.b32 v.mov.v2s s.mov.b64 s.mov.b32 s.or.b32 s.lop.emsk v.mov.b32 v.madl.i32 v.shll.b32 v.and.b32
 v.or.b32 v.cmp.gt.i32 v.shrl.b32 v.lop3.b32 v.add.co.u32 v.add.ci.u32 v.madw.i64.i32
 v.cnvt.f32.bf16 v.cnvt.tf32.f32.rtta v.cnvt.u32.u16 v.cmp.eq.i16""".split())
 
@@ -358,7 +379,7 @@ def parse_schedule(lines, spec):
             pending.append(item)
             if copy:
                 require(kind == "sync" and width == spec["lane_bytes"], "load path/width mismatch")
-                require(re.search(r"\[.+\]\s*@vreg", args), "unverified load address")
+                require(re.search(r"\[.+\]\s*@[vs]reg", args), "unverified load address")
                 addresses = spec.get("load_addresses")
                 if addresses is not None:
                     require(len(issued) < len(addresses) and args.partition(",")[2].strip() == addresses[len(issued)],
@@ -411,9 +432,9 @@ def warp_ranges(ir, spec, threads):
     stmts = list(ir.statements(body))
     loops = [ir.data(i) for i in stmts if ir.kind(i) == "tirx.For"]
     stores = [ir.data(i) for i in stmts if ir.kind(i) == "tirx.BufferStore"]
-    require(len(stores) == 1 and len(loops) == 1, "expected one unrolled store")
-    loop = loops[0]
-    require(ir.scalar(loop["extent"], {}) == spec["rounds"] and ir.scalar(loop["min"], {}) == 0
+    require(len(stores) == 1 and (len(loops) == 1 or (not loops and spec["rounds"] == 1)), "expected one unrolled store")
+    loop = loops[0] if loops else None
+    require(loop is None or ir.scalar(loop["extent"], {}) == spec["rounds"] and ir.scalar(loop["min"], {}) == 0
             and loop["kind"] == 3 and not loop.get("step"), "unverified copy loop")
     load = ir.data(stores[0]["value"], "tirx.BufferLoad")
     indices = ir.data(load["indices"])
@@ -437,7 +458,8 @@ def warp_ranges(ir, spec, threads):
     # rectangle. Recheck the entire translated footprint at every use below.
     result = []
     for i in range(spec["rounds"]):
-        env[loop["loop_var"]] = i
+        if loop:
+            env[loop["loop_var"]] = i
         row = []
         for warp in range(spec["warps"]):
             ranges = []
@@ -498,6 +520,7 @@ def summarize(metadata, entries):
         for field in ("read_bytes", "tsm_bytes", "covered_bytes", "instances", "zero_fill_elements",
                       "read_instances"):
             site[field] += entry[field]
+        site["path_verified"] &= entry["path_verified"]
         if entry.get("reason"):
             site["reason"] = entry["reason"]
             if "conflict" in entry:
@@ -508,7 +531,7 @@ def summarize(metadata, entries):
     sync = [item for item in sites.values() if item["kind"] == "sync"]
     covered = sum(item["covered_bytes"] for item in sync)
     total = sum(item["read_bytes"] for item in sync)
-    complete = sum(bool(item["covered_bytes"]) and not item.get("reason") for item in sync)
+    complete = sum(item["covered_bytes"] == item["read_bytes"] and item["path_verified"] and not item.get("reason") for item in sync)
     inputs = {}
     for site in sites.values():
         if site["allocation"] is not None:
@@ -516,7 +539,7 @@ def summarize(metadata, entries):
             inputs[key] = inputs.get(key, 0) + site["read_bytes"]
     if not sync:
         status = "not_applicable"
-    elif not covered:
+    elif not covered and complete != len(sync):
         status = "uncalibrated"
     elif complete < len(sync):
         status = "partial"

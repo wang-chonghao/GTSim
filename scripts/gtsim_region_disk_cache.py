@@ -16,6 +16,8 @@ class RegionDiskCache:
         for path in sorted(Path(__file__).resolve().parent.glob("*.py")):
             digest.update(path.name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
         values = dict(profile.values)
+        if profile.calibration:
+            values["calibration"] = profile.calibration.report()
         # Family documents embed the selected copy evidence in the cache key.
         # Positive L2 capacities use the same lowering. Zero enables bypass,
         # which can also affect the cost analysis performed by the frontend.

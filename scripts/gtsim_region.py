@@ -45,9 +45,9 @@ def main():
     parser.add_argument("--arch", choices=["ppu15"], default="ppu15")
     parser.add_argument(
         "--model",
-        choices=["basic", "legacy"],
+        choices=["basic", "calibrated", "legacy"],
         default="basic",
-        help="basic: ISSUE 13 four-parameter exploration; legacy: historical region model",
+        help="basic: four-parameter exploration; calibrated: dependency, cache and TSM policies; legacy: historical region model",
     )
     parser.add_argument("--profile", type=Path)
     parser.add_argument(
@@ -74,10 +74,18 @@ def main():
         "--sim", type=Path, help="native gtsim_ir executable for explicit whole-case fine fallback"
     )
     parser.add_argument("--progress", type=Path, help="periodic host progress for a full-grid run")
+    parser.add_argument("--calibration", type=Path, help="optional JSON policy overrides for --model calibrated")
+    parser.add_argument("--require-pasm-coverage", action="store_true",
+                        help="reject incomplete PASM coverage of identified global-to-TSM transfers")
     precision_arguments(parser)
+
     args = parser.parse_args()
     if bool(args.accumulator_evidence) != bool(args.pasm):
         parser.error("--accumulator-evidence and --pasm must be supplied together")
+    if args.calibration and args.model != "calibrated":
+        parser.error("--calibration requires --model calibrated")
+    if args.require_pasm_coverage and args.dsl_precision != "pasm":
+        parser.error("--require-pasm-coverage requires --dsl-precision pasm")
     if args.dsl_precision == "standard" and (args.pasm_file or args.pasm_receipt):
         parser.error("PASM inputs require --dsl-precision pasm")
     if args.cache_library and args.python_cache:
@@ -102,6 +110,8 @@ def main():
         paths.append(args.inputs.resolve())
     if args.progress:
         paths.append(args.progress.resolve())
+    if args.calibration:
+        paths.append(args.calibration.resolve())
     if library:
         paths.append(library.resolve())
     if len(set(paths)) != len(paths):
@@ -117,7 +127,9 @@ def main():
         document = json.loads(
             gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw, object_pairs_hook=parse_unique
         )
-        profile = Profile(profile_path, model=args.model)
+        from gtsim_region_calibration import Calibration
+        profile = Profile(profile_path, model=args.model,
+                          calibration=Calibration.load(args.calibration) if args.calibration else None)
         factory = cache_factory(library) if library else None
         bundled = document.get("schema") == "gtsim.tile.bundle.v1"
         automatic = "nodes" in document or bundled
@@ -149,6 +161,9 @@ def main():
                 apply_accumulator_overwrites(document, evidence, pasm)
             program = Program(document, profile)
             program.summary()
+            if args.require_pasm_coverage:
+                from gtsim_sdk_refine import check_coverage
+                check_coverage(document.get("analysis", {}))
         except (ValueError, KeyError, TypeError) as error:
             if not automatic or args.dsl_precision == "pasm":
                 raise
@@ -242,6 +257,11 @@ def main():
             cache_backend="native" if factory else "python",
             cache_library_sha256=hashlib.sha256(library.read_bytes()).hexdigest() if library else None,
         )
+        if profile.calibration:
+            report["assumptions"][-1] = "Calibrated Tile: experimental latency/fill/TSM policies; no occupancy changes."
+            report["limitations"] = [item for item in report["limitations"] if not item.startswith("No cache-line")]
+            report["limitations"].insert(0, "Aligned read fills only; byte LRU eviction and exact writes. No sector timing or dynamic spill inference.")
+            report["limitations"][-1] = "Unlimited request/command slots; no fixed sync or launch cost."
         report["implementation_sha256"] = {
             name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
             for name in (
@@ -249,13 +269,19 @@ def main():
                 "gtsim_region_aggregate.py",
                 "gtsim_region_samples.py",
                 "gtsim_region_model.py",
+                "gtsim_region_calibration.py",
+                "gtsim_region_schema.py",
+                "gtsim_region_profile.py",
+                "gtsim_region_cost.py",
                 "gtsim_region_parameters.py",
                 "gtsim_region_runtime.py",
                 "gtsim_region_frontier.py",
                 "gtsim_region_memory.py",
+                "gtsim_region_fills.py",
                 "gtsim_region_tir.py",
                 "gtsim_region_tile.py",
                 "gtsim_copy_waits.py",
+                "gtsim_sdk_refine.py",
                 "gtsim_accumulator_overwrite.py",
                 "gtsim_matrix_pipeline.py",
                 "gtsim_region_disk_cache.py",

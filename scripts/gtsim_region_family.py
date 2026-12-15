@@ -213,6 +213,8 @@ class ProgramFamily:
             0,
         )
         copies = []
+        uncovered = set()
+        refined = {}
         metadata = None
         for program, bounds in self.leaves():
             calibration = program.document.get("analysis", {}).get("copy_calibration")
@@ -221,6 +223,12 @@ class ProgramFamily:
                     metadata = calibration
                 require(metadata["cache_key"] == calibration["cache_key"], "mixed family copy evidence")
                 copies.extend(calibration["origins"].values())
+            analysis = program.document.get("analysis", {})
+            uncovered.update(analysis.get("sdk_uncovered_transfers", ()))
+            for origin, info in analysis.get("sdk_refinements", {}).items():
+                combined = refined.setdefault(origin, dict(info, sites=0, covered_bytes=0))
+                combined["sites"] += info["sites"]
+                combined["covered_bytes"] += info.get("covered_bytes", 0)
             item = program.summary()
             variants += 1
             for key in ("ctas", "regions", "templates", "operation_templates"):
@@ -264,9 +272,13 @@ class ProgramFamily:
             dependency_calibrations={
                 k: v
                 for k, v in self.profile.values.items()
-                if not self.profile.basic and k.startswith("dependency.")
+                if (not self.profile.basic or (self.profile.calibration and self.profile.calibration.dependency_latency)) and k.startswith("dependency.")
             },
         )
+        if refined:
+            self.document["analysis"]["sdk_refinements"] = refined
+        if uncovered:
+            self.document["analysis"]["sdk_uncovered_transfers"] = sorted(uncovered)
         if metadata:
             from gtsim_copy_waits import summarize
             self.document["analysis"]["copy_calibration"] = summarize(metadata, copies)

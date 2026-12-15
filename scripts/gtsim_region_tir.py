@@ -667,6 +667,36 @@ class Extractor:
         # A native vector request coalesces duplicate lane bytes within one
         # warp/sub-operation, but not across instructions or warps. Keep that
         # distinction while storing only interval multiplicities, not nodes.
+        if len(starts) == 1:
+            # One lane's adjacent vector parts have one common multiplicity.
+            layers = [(1, ranges)]
+        else:
+            layers = self.request_layers(starts, width, groups, access_bytes)
+        logical_bytes = len(starts) * width
+        key = (
+            alloc,
+            tuple(ranges),
+            shift,
+            tuple((count, tuple(spans)) for count, spans in layers),
+            logical_bytes,
+        )
+        if key not in self.view_keys:
+            name = "v" + str(len(self.views))
+            self.view_keys[key] = name
+            self.views[name] = dict(
+                allocation=alloc,
+                offset=0,
+                shape=[byte_count(ranges)],
+                dtype="uint8",
+                ranges=[list(r) for r in ranges],
+                shift=list(shift),
+            )
+            self.view_layers[name] = layers
+            self.view_logical_bytes[name] = logical_bytes
+        return self.view_keys[key]
+
+    @staticmethod
+    def request_layers(starts, width, groups, access_bytes):
         events = Counter()
         if groups is None:
             for start in starts:
@@ -690,29 +720,7 @@ class Extractor:
             depth += events[begin]
             if begin < end and depth:
                 layers.setdefault(depth, []).append((begin, end))
-        layers = [(count, union(spans)) for count, spans in sorted(layers.items())]
-        logical_bytes = len(starts) * width
-        key = (
-            alloc,
-            tuple(ranges),
-            shift,
-            tuple((count, tuple(spans)) for count, spans in layers),
-            logical_bytes,
-        )
-        if key not in self.view_keys:
-            name = "v" + str(len(self.views))
-            self.view_keys[key] = name
-            self.views[name] = dict(
-                allocation=alloc,
-                offset=0,
-                shape=[byte_count(ranges)],
-                dtype="uint8",
-                ranges=[list(r) for r in ranges],
-                shift=list(shift),
-            )
-            self.view_layers[name] = layers
-            self.view_logical_bytes[name] = logical_bytes
-        return self.view_keys[key]
+        return [(count, union(spans)) for count, spans in sorted(layers.items())]
 
     def buffer_access(self, stmt, environments):
         ir = self.ir
@@ -748,8 +756,12 @@ class Extractor:
             "masked/rank-changing access needs a partition proof",
         )
         starts, sizes = [], set()
+        local = self.scope(ptr) == "local"
         for env in environments:
-            offset = Address(self.constant(buffer["elem_offset"], env))
+            # Integer offsets dominate specialized domains. Keep affine
+            # coefficients only when a symbolic index actually occurs.
+            offset = self.constant(buffer["elem_offset"], env)
+            shift = ZERO
             lanes = 1
             for ref, extent, stride in zip(indices, shape, strides):
                 if ir.kind(ref) == "tirx.Ramp":
@@ -760,25 +772,28 @@ class Extractor:
                 value = self.scalar(ref, env)
                 lo, hi = self.bounds(value)
                 require(0 <= lo and hi + lanes <= extent, "buffer index outside declared shape")
-                offset = offset.plus(value.scale(stride))
+                offset += value.base * stride
+                if value.shift != ZERO:
+                    shift = tuple(a + b * stride for a, b in zip(shift, value.shift))
             require(lanes * pack == width, "buffer value/ramp widths disagree")
-            bit_offset = offset.scale(bits * pack)
-            if any(step % 8 for step in bit_offset.shift):
+            bit_base = offset * bits * pack
+            if shift != ZERO:
+                shift = tuple(step * bits * pack for step in shift)
+            if shift != ZERO and any(step % 8 for step in shift):
+                bit_offset = Address(bit_base, shift)
                 raise SpecializationRequired(
                     "packed buffer translation changes byte alignment", (bit_offset,)
                 )
-            physical_width = (bit_offset.base % 8 + width * bits + 7) // 8
-            if "value" in stmt and self.scope(ptr) != "local":
+            physical_width = (bit_base % 8 + width * bits + 7) // 8
+            if "value" in stmt and not local:
                 require(
-                    bit_offset.base % 8 == 0 and width * bits % 8 == 0,
+                    bit_base % 8 == 0 and width * bits % 8 == 0,
                     "partial-byte packed store requires read-modify-write",
                 )
-            start = Address(bit_offset.base // 8, tuple(step // 8 for step in bit_offset.shift)).plus(
-                Address(base)
-            )
-            if self.scope(ptr) == "local":
-                start = start.plus(Address(env["tid"] * self.local_sizes[ptr]))
-            starts.append(start)
+            byte_base = bit_base // 8 + base
+            if local:
+                byte_base += env["tid"] * self.local_sizes[ptr]
+            starts.append(Address(byte_base, ZERO if shift == ZERO else tuple(step // 8 for step in shift)))
             sizes.add(physical_width)
         require(len(sizes) == 1, "packed transfer requires uniform byte footprints")
         physical_width = sizes.pop()

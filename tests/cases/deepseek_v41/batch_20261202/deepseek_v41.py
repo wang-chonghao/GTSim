@@ -225,7 +225,20 @@ def run_case(args, case):
     def validate():
         return check_outputs(case, [buffers[i].cpu() for i in output_ids], expected)
 
-    measure(args, launch, validate, out, record, torch)
+    if getattr(args, "repeat_scan", None):
+        measure_windows(args, launch, validate, out, record, torch)
+    else:
+        measure(args, launch, validate, out, record, torch)
+
+
+def measure_windows(args, launch, validate, out, record, torch):
+    """Reuse one loaded kernel and one set of input tensors in every window."""
+    for n in args.repeat_scan:
+        dest = out / f"repeat-{n}"
+        dest.mkdir()
+        window = argparse.Namespace(**(vars(args) | {"repeat": n, "out": dest}))
+        measure(window, launch, validate, dest, dict(record), torch)
+    save(out / "result.json", dict(record, status="repeat_scan_complete", repeats=args.repeat_scan))
 
 
 def measure(args, launch, validate, out, record, torch):
@@ -305,7 +318,13 @@ def main():
     for key, default in (("samples", 7), ("repeat", 50), ("warmup", 20), ("scrub-mib", 256),
                          ("seed", 7), ("timeout", 1800), ("cpu-threads", 4), ("check-repeat", 3)):
         p.add_argument("--" + key, type=int, default=default)
+    p.add_argument("--repeat-scan", type=int, nargs="+",
+                   help="case only: >=3 distinct graph/event window sizes on one TileLang binary")
     args = p.parse_args()
+    if args.repeat_scan and (args.action != "case" or args.profile_one or args.samples < 3 or
+                             min(args.repeat_scan) < 1 or len(set(args.repeat_scan)) < 3 or
+                             len(set(args.repeat_scan)) != len(args.repeat_scan)):
+        p.error("repeat scan needs case, no profiling, >=3 samples and >=3 distinct positive repeats")
     for key in ("samples", "repeat", "warmup", "scrub_mib", "timeout", "cpu_threads", "check_repeat"):
         if getattr(args, key) < 1:
             p.error(key + " must be positive")
@@ -334,6 +353,8 @@ def main():
             p.error("--acu belongs to run; use case --profile-one inside an ACU command")
         if len(selected) != 1:
             p.error("case requires exactly one --cases name")
+        if args.repeat_scan and selected[0].get("backend") == "pytorch_model":
+            p.error("repeat scan requires a TileLang kernel")
         try:
             run_case(args, selected[0])
         except Exception:

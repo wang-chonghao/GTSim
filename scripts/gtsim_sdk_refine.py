@@ -233,7 +233,7 @@ def indexed_operations(template, spec, ids, base):
     # Fully masked tiles can stay as a repeated stream of zero/select stores.
     # Explicit chunk_stream operations already describe all chunks. Never
     # collapse a repeated memory stream into a single indexed DAG.
-    repeats = template['chunks'] if template['execution'] == 'stream' else 1
+    repeats = template['chunks'] if template.get('execution') == 'stream' else 1
     require(not reads or repeats == 1, 'indexed reads need explicit chunk addresses')
     require(repeats * sum(o['bytes'] for o in ops if o.get('port') == 'TSM') == len(ids)*stride,
             'indexed TSM footprint mismatch')

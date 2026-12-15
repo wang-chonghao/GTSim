@@ -34,6 +34,75 @@ def chain(n, count, scope='elementwise'):
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_dram_accounting_and_rounding(self):
+        # One interval crosses 16 B. Another shares its last sector.
+        d = loads([[[15,17],[22,25]]])
+        policy = dict(kvd_fill_bytes=1,l2_fill_bytes=1,llc_fill_bytes=1)
+        for charge,expected in [(False,5),(True,32)]:
+            r = run(d,hw(**policy,round_dram_reads=charge))['memory_stats']
+            self.assertEqual(r['HBM:estimated_sectors'],2)
+            self.assertEqual(r['HBM:requested_bytes'],5)
+            self.assertEqual(r['bytes:HBM:read'],expected)
+            self.assertEqual(r['LLC:fill_bytes'],5)
+
+    def test_read_injection_budget(self):
+        d = loads([[[0,64]],[[64,128]]])
+        p = hw(dram_read_gbps_per_cta=0.13,dram_read_saturation_gbps=1.3)
+        a = run(d,p)
+        self.assertAlmostEqual(a['physical_service_cycles']['cta0:READ_INJECTION'],1280)
+        self.assertAlmostEqual(a['physical_service_cycles']['device:READ_SATURATION'],128)
+        self.assertGreaterEqual(a['cycles'],1280)
+        self.assertGreater(a['cycles'],run(d,hw())['cycles'])
+        self.assertNotEqual(list(p.calibration.read_limits(0,64,1300))[0][0],
+                            list(p.calibration.read_limits(1,64,1300))[0][0])
+        two = memory_program(128,'read',1,ctas=2)
+        b = run(two,hw(merge_misses=False,dram_read_gbps_per_cta=0.13))
+        for i in range(2):
+            self.assertAlmostEqual(b['physical_service_cycles'][f'cta{i}:READ_INJECTION'],1280)
+        self.assertLess(b['cycles'],2560)
+        w = memory_program(128,'write',1)
+        self.assertEqual(run(w,p)['cycles'],run(w,hw())['cycles'])
+
+    def test_event_window(self):
+        from gtsim_calibration_evidence import timing
+        r = dict(case='gemm',timing='graph',clock_note='1300',target='ppu',device='x',
+                 pass_configs={},seed=7,warmup=20,static_bindings={},source={},torch='t',tilelang='v',
+                 binary=dict(sha256='a'*64),status='passed',validation=dict(status='passed'))
+        rows = [dict(r,hot_launches_per_sample=n,hot_us=[4+2/n]*3) for n in (1,4,16)]
+        self.assertIsNone(timing(rows)['candidate'])
+        self.assertIsNone(timing(rows,5)['candidate'])
+        policy = Calibration(event_launches=4,**timing(rows,3)['candidate'])
+        x = policy.comparison(dict(microseconds=3,compute_cycles=2600,drain_cycles=1300),1300)
+        self.assertEqual(x['event_us_per_launch_if_serial'],4.5)
+        self.assertEqual(x['kernel_with_drain_us'],3)
+        rows[0]['timing']='event'
+        with self.assertRaises(ValueError):
+            timing(rows)
+        with self.assertRaises(ValueError):
+            Calibration(event_launches=0)
+
+    def test_conversion_issue(self):
+        from gtsim_sdk_refine import conversion_window, add_conversion_work
+        seq = ['tsm.ld.b32','v.cnvt.f32.f16','v.shll.b32','v.or.b32','tsm.st.b64']
+        spec = dict(path='reviewed_issue_proxy',dtypes=['float16','float32'],elements_per_lane=2,
+                    histogram={op:1 for op in seq[1:4]})
+        reviewed = conversion_window(seq,spec)
+        for wrong in ['s.cbr.az','v.exp2.f32','v.mov.b32']:
+            with self.assertRaises(ValueError):
+                conversion_window(seq[:2]+[wrong]+seq[2:],spec)
+        t = dict(operations=[
+            dict(id='rd',kind='port',port='TSM',bytes=128),
+            dict(id='cv',kind='vector',op='cast',dtype='float16',output_dtype='float32',
+                 elements=64,depends=['rd']),
+            dict(id='st',kind='port',port='TSM',bytes=256,depends=['cv'])])
+        self.assertEqual(add_conversion_work(t,reviewed),32)
+        r = run(compute(t['operations']),hw())
+        self.assertEqual(r['accounting']['work']['pasm_extra_lane_ops'],32)
+        self.assertEqual(r['accounting']['work']['useful_elements'],64)
+        self.assertEqual(r['physical_service_cycles']['cu0:SIMD'],96/128)
+        with self.assertRaises(ValueError):
+            add_conversion_work(t,reviewed)
+
     def test_vector_chain(self):
         for n,expected in [(32,40),(128,40),(256,41),(512,43),(1024,83),(4096,323)]:
             d = chain(n,10)

@@ -68,31 +68,154 @@ def verify_indexed(lines, spec):
     return rounds
 
 
-def verify_supplements(entry, lines, begin, end, implementation, intervals):
+def conversion_window(part, spec):
+    """One reviewed, branch-free TSM-to-TSM conversion sample per origin.
+
+    A masked instruction consumes an issue slot, not necessarily useful work.
+    This is a sensitivity estimate, never a proof of peak instruction rates.
+    """
+    from gtsim_region_schema import BITS
+    seq = [i[0] for i in instructions(part)]
+    require(len(seq) >= 3 and spec.get('path') == 'reviewed_issue_proxy',
+            'explicit conversion issue review required')
+    types = spec['dtypes']
+    require(isinstance(types, list) and len(types) >= 2 and all(x in BITS for x in types),
+            'invalid conversion types')
+    n = integer(spec['elements_per_lane'], 'conversion elements per lane', 1)
+    for op, direction, dtype in ((seq[0], 'ld', types[0]), (seq[-1], 'st', types[-1])):
+        m = re.fullmatch(r'tsm\.' + direction + r'\.b(8|16|32|64)(?:x([1248]))?', op)
+        require(m and int(m[1])*int(m[2] or 1) == n*BITS[dtype],
+                'conversion TSM lane width mismatch')
+    hist = Counter()
+    for op in seq[1:-1]:
+        if op in {'s.wait','s.nop','s.lop.emsk','s.xor.b32','s.or.b32','s.mov.b32',
+                  's.and.b32','v.reg.dchk'}:
+            continue
+        require(re.fullmatch(r'v\.(?:shll|shrl|bfe|or|and|xor|lop3|mov|cmp|add|csel|cnvt|pcnvt)\.[a-z0-9.]+',op),
+                'unsupported instruction or control flow in conversion window')
+        hist[op] += 1
+    require(dict(hist) == spec['histogram'] and any('.cnvt.' in k or '.pcnvt.' in k for k in hist),
+            'conversion histogram mismatch')
+    count = sum(hist.values())
+    require(count > n*(len(types)-1), 'no additional issue work proven')
+    return dict(spec, instructions_per_lane=count)
+
+
+def add_conversion_work(t, spec):
+    from gtsim_region_schema import BITS
+    types = spec['dtypes']
+    ops = t['operations']
+    require(len(ops)==len(types)+1 and all(x['kind']=='port' and x['port']=='TSM'
+            for x in (ops[0],ops[-1])), 'expected isolated TSM conversion chain')
+    require(t.get('execution', 'dag') in ('stream','dag') and 'elements' in ops[1],
+            'unsupported conversion execution geometry')
+    size = ops[1]['elements']
+    for i,(src,dst) in enumerate(zip(types,types[1:]),1):
+        x = ops[i]
+        require(x['kind']=='vector' and x['op']=='cast' and x['dtype']==src
+                and x['output_dtype']==dst and x['elements']==size and x.get('replicas',1)==1
+                and x.get('conversion_pack',1) in (0,1) and not x.get('rounding_groups')
+                and x.get('grain_mode','logical')=='logical'
+                and x['depends']==[ops[i-1]['id']], 'unverified conversion chain')
+    require(ops[-1]['depends']==[ops[-2]['id']] and size%spec['elements_per_lane']==0
+            and ops[0]['bytes']*8==size*BITS[types[0]] and ops[-1]['bytes']*8==size*BITS[types[-1]],
+            'conversion chunk geometry mismatch')
+    # Existing logical casts retain their own cost. Add only residual SIMD issue.
+    extra = spec['instructions_per_lane']*(size//spec['elements_per_lane']) - size*(len(types)-1)
+    name = ops[1]['id']+'_extra_issue'
+    ops[1]['depends'] = [name]
+    ops.insert(1,dict(id=name,kind='vector_issue',lane_ops=extra,depends=[ops[0]['id']]))
+    return extra
+
+
+def butterfly(part, operation):
+    """Check the neutral seed and the actual XOR distance and RAW at each step."""
+    r = operation.get('reduction') or {}
+    op = {'Sum':'add','Max':'max'}.get(r.get('op'))
+    require(op and r['offset']==0 and 0<r['stride']<r['span']<=32 and
+            not any(n & (n-1) for n in (r['span'],r['stride'])), 'unsupported reduction')
+    steps = (r['span']//r['stride']).bit_length()-1
+    seq = [x for x in instructions(part) if x[0]!='s.nop']
+    alu = 'v.'+op+'.f32'
+    require(len(seq)==1+2*steps and seq[0][0]==alu and all(len(x)==2 for x in seq),
+            'unexpected butterfly instruction sequence')
+    args = [[s.strip().removesuffix('.reuse') for s in x[1].split(',')] for x in seq]
+    require(len(args[0])==3 and args[0][2]==('0x0' if op=='add' else '0xff800000'),
+            'missing neutral reduction seed')
+    prev = args[0][0]
+    for step in range(steps):
+        i = 1+2*step
+        shuffle, combine = args[i:i+2]
+        require(seq[i][0]=='v.shuffle.bfly.b32' and len(shuffle)==4 and
+                shuffle[1]==prev and shuffle[0]!=prev and int(shuffle[2],0)==r['span']>>(step+1)
+                and int(shuffle[3],0)==0x3e0 and seq[i+1][0]==alu and len(combine)==3
+                and combine[1:]==[prev,shuffle[0]], 'butterfly distance or RAW mismatch')
+        prev = combine[0]
+    return dict(op=op,steps=steps)
+
+
+def lower_butterfly(t,spec):
+    ops = t['operations']
+    split = len(ops)-spec['steps']
+    reductions, shuffles = ops[:split],ops[split:]
+    require(t['execution']=='dag' and split>0 and
+            all(x['kind']=='vector' and x['dtype']=='float32' for x in ops)
+            and all(x['op']==spec['op'] and not x['depends'] for x in reductions)
+            and all(x['op']=='shuffle_xor' and x['elements']==shuffles[0]['elements']
+                    and x.get('replicas',1)==1 for x in shuffles)
+            and shuffles[0]['depends']==[x['id'] for x in reductions]
+            and all(b['depends']==[a['id']] for a,b in zip(shuffles,shuffles[1:])),
+            'expected isolated warp reduction DAG')
+    n = shuffles[0]['elements']
+    useful = sum(x['elements'] for x in reductions)
+    require(useful<=n, 'unsupported reduction work')
+    alu = dict(kind='vector',dtype='float32',op=spec['op'],elements=n,semantic_op=spec['op'])
+    result = [dict(alu,id='bf_seed',depends=[],semantic_elements=0)]
+    for j,s in enumerate(shuffles):
+        result.append(dict(s,depends=[result[-1]['id']]))
+        result.append(dict(alu,id='bf_combine'+str(j),depends=[s['id']],
+                           semantic_elements=useful if j+1==len(shuffles) else 0))
+    t['operations'] = result
+
+
+def verify_supplements(entry, lines, begin, end, implementation, intervals, device=None):
     """Bind supplemental slices to this kernel and the compiler's origin table."""
     plans = {}
     for origin, spec in entry.get('refinements', {}).items():
         operation = implementation['operations'].get(origin)
         require(operation and operation['device_nodes'] == spec['device_nodes'], 'wrong refinement origin')
         first, last = spec['lines']
-        require(begin < first <= last < end and all(last < a or first > b for a,b in intervals),
+        owned = [(first,last)]
+        if spec['kind']=='fragment_reads':
+            owned = [(r['load'],r['load']) for r in spec['loads']]
+        require(begin < first <= last < end and all(hi<a or lo>b for lo,hi in owned for a,b in intervals),
                 'overlap or out-of-kernel refinement')
-        intervals.append((first,last))
+        intervals.extend(owned)
         part = lines[first-1:last]
         kind = spec['kind']
         if kind == 'indexed':
             require('sync' in operation['copy_kinds'] and spec['lane_bytes'] * 8 in operation['vector_bits']
                     and len(spec['warp_slots']) * 32 <= implementation['threads'], 'indexed route/width mismatch')
             plans[origin] = dict(spec, rounds=verify_indexed(part, spec))
+        elif kind == 'butterfly':
+            plans[origin] = dict(spec, **butterfly(part,operation))
         elif kind == 'vector':
             ops = [i[0] for i in instructions(part)]
             require(ops == spec['opcodes'] and ops and spec['dtype'] == 'float32',
                     'vector instruction slice mismatch')
             mapping = {'v.rcp.f32':'rcp', 'v.mul.f32':'mul', 'v.add.f32':'add', 'v.exp2.f32':'exp2',
+                       'v.max.f32':'max','v.min.f32':'min','v.shll.b32':'shift','v.fma.f32.rtn':'fma',
                        'v.sub.f32':'sub', 'v.fma.f32.rtte':'fma', 'v.fma.f32':'fma'}
             require(all(i in mapping for i in ops) and spec.get('path') == 'normal_serial',
                     'only reviewed straight-line normal vector paths supported')
             plans[origin] = dict(spec, expansion=[mapping[i] for i in ops])
+        elif kind == 'fragment_reads':
+            from gtsim_sdk_fragments import serial_loads, geometry
+            require(device is not None and serial_loads(part, first)==spec['loads'],
+                    'missing Device IR or fragment load sequence mismatch')
+            plans[origin] = dict(spec, addresses=geometry(device, spec, implementation['threads']))
+        elif kind == 'conversion_issue':
+            plans[origin] = conversion_window(part, spec)
         elif kind == 'fence':
             require(any(i[0] in ('s.blksyn.defer','s.blksyn') for i in instructions(part))
                     and spec['after'] in implementation['operations'], 'missing block barrier evidence')
@@ -190,6 +313,19 @@ def refine(document, plans, inputs):
                     require(i>=0 and len(ids)==n and all(type(v) is int for v in ids), 'missing index data')
                     size = indexed_operations(t, spec, ids, shift('source_strides'))
                     info['covered_bytes'] = info.get('covered_bytes',0) + size
+                elif kind == 'fragment_reads':
+                    from gtsim_sdk_fragments import lower
+                    data = lower(t,spec)
+                    info.update(per_tile=data, loads=spec['loads'])
+                    info['tiles_per_cta'] = info.get('tiles_per_cta',0) + phase['iterations']
+                elif kind == 'conversion_issue':
+                    extra = add_conversion_work(t, spec)
+                    info.update(status='diagnostic_issue_proxy', histogram=spec['histogram'])
+                    info['extra_lane_ops_per_cta'] = info.get('extra_lane_ops_per_cta',0) + (
+                        extra*t['chunks']*phase['iterations'])
+                elif kind == 'butterfly':
+                    lower_butterfly(t,spec)
+                    info.update(steps=spec['steps'],op=spec['op'])
                 elif kind == 'vector':
                     matches = [i for i,o in enumerate(t['operations']) if o.get('op') == spec['op']
                                and o['dtype'] == spec['dtype'] and o['kind']=='vector']
@@ -200,7 +336,8 @@ def refine(document, plans, inputs):
                     seq = []
                     for j,op in enumerate(spec['expansion']):
                         name = old['id'] if j+1 == len(spec['expansion']) else old['id']+'_pasm'+str(j)
-                        seq.append(dict(old, op=op, id=name, depends=ds))
+                        seq.append(dict(old, op=op, id=name, depends=ds,semantic_op=old['op'],
+                                        semantic_elements=old['elements'] if not j else 0))
                         ds = [name]
                     t['operations'][index:index+1] = seq
                     info['ops'] = spec['expansion']
@@ -224,10 +361,29 @@ def coverage(document):
     copies = a['copy_calibration']['origins']
     extra = a.get('sdk_refinements', {})
     missing = set()
+    regions = defaultdict(list)
+    for phase in document.get('phases', []):
+        for region in phase['regions']:
+            regions[region['template']].append(region)
+
+    def read_only_tsm(r):
+        def storage(name):
+            v = document.get('views',{}).get(name,{})
+            return document.get('allocations',{}).get(v.get('allocation'),{}).get('storage')
+        outputs = [storage(k) for k in r.get('writes',[])]
+        return (outputs and all(x in ('register','global') for x in outputs)
+                and any(storage(k)=='tsm' for k in r.get('reads',[])))
+
     for t in document['templates']:
         ops = t['operations']
         if not (any(op.get('access') == 'read' for op in ops)
                 and any(op.get('port') == 'TSM' for op in ops)):
+            continue
+        # Arithmetic can read both shared and global operands. Do not mistake
+        # that shared source for a copy destination. Unknown views fail closed.
+        if ('copy' not in t and regions[t['id']] and all(map(read_only_tsm,regions[t['id']]))
+                and any(op['kind']=='vector' for op in ops)
+                and all(not op.get('depends') for op in ops if op.get('port')=='TSM')):
             continue
         origin = t.get('copy', {}).get('origin', a.get('region_origins', {}).get(t['id'], t['id']))
         if extra.get(origin, {}).get('kind') == 'indexed':

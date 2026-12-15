@@ -226,9 +226,13 @@ def main():
             args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(report, indent=2))
             return 0 if args.fallback == "report" or report["status"] == "fine_completed" else 2
+        emitted_hash = None
         if args.emit_region:
             args.emit_region.parent.mkdir(parents=True, exist_ok=True)
-            args.emit_region.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+            rendered = (json.dumps(document, indent=2) + "\n").encode("utf8")
+            args.emit_region.write_bytes(rendered)
+            emitted_hash = hashlib.sha256(rendered).hexdigest()
+            del rendered
         if args.trace_cta and (not args.trace or any(c < 0 or c >= program.ctas for c in args.trace_cta)):
             raise ValueError("--trace-cta requires --trace and valid CTA IDs")
         loaded = perf_counter()
@@ -237,6 +241,7 @@ def main():
             **provenance,
             profile_sha256=profile.sha256,
             mode="region",
+            emitted_region_sha256=emitted_hash,
             memory_model=document["memory_model"],
             frontend="tile-bundle" if bundled else "device-tir" if automatic else "explicit",
             analysis=document.get("analysis"),
@@ -285,6 +290,8 @@ def main():
                 "gtsim_region_tile.py",
                 "gtsim_copy_waits.py",
                 "gtsim_sdk_refine.py",
+                "gtsim_sdk_pairs.py",
+                "gtsim_sdk_fragments.py",
                 "gtsim_accumulator_overwrite.py",
                 "gtsim_matrix_pipeline.py",
                 "gtsim_region_disk_cache.py",
@@ -359,6 +366,9 @@ def main():
                         cache_factory=factory,
                     ).run()
                 )
+                if profile.calibration:
+                    report["timing_comparison"] = profile.calibration.comparison(
+                        report, profile.rate("core_frequency_mhz"))
         finally:
             if trace_file:
                 trace_file.close()

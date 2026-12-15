@@ -1,9 +1,15 @@
 ---
 name: gtsim-tile-audit
-description: 校验 GTSim Tile DSL、adaptor 输出和寻优候选的语义、工作量、资源与流水。支持 SDK PASM 高精度搬运审计、映射回执生成与等待依赖复核。
+description: 生成和审计 GTSim Tile DSL。支持 TIR 快速估时、SDK 汇编辅助的手写 DSL 校准、搬运和向量归约映射、双版本回放以及寻优候选的语义和资源复核。
 ---
 
-# GTSim DSL 校验
+# GTSim Tile DSL 生成与校验
+
+## 选择工作方式
+
+- 用户希望快速预测、探索架构或筛选候选时，用原有 TIR 或双层 IR 入口生成 standard DSL。注明编译器细节的假设，缺少 SDK 不阻断初筛。
+- 用户要求高精度、手写 DSL、对齐实测或解释误差时，先冻结同一实现的 standard DSL，再按 [SDK 辅助的 DSL 生成与对照](references/sdk-dsl-workflow.md) 枚举指令、手写回执、生成第二份 DSL 并验证差异。结合 [搬运专项校验](references/pasm-copy-audit.md) 检查地址、寄存器与等待。已有两份 DSL 时从差异检查开始。
+- 分开报告搬运覆盖、计算展开、设备二进制一致性、数值证据和时间误差。只通过某一项，结论就限定在该项。校准后误差扩大也要保留原始对照。
 
 让 DSL 的计算、搬运和依赖对应到它声称描述的实现。validate-only、数值接近、时间接近、编译成功，都不能单独证明这一点。
 保持 tile roofline 抽象，不要求把模拟器改成逐指令仿真；用较低层编译证据校验汇总工作量、缓冲占用、路径与重要边界。

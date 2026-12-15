@@ -476,6 +476,9 @@ class Hierarchy:
         rates, latency = self.profile.port(port)
         work = {r: size / rate for r, rate in rates}
         fabric = None
+        policy = self.profile.calibration
+        if port == "HBM" and not write and policy:
+            work.update(policy.read_limits(request.cta.number, size, self.profile.rate("core_frequency_mhz")))
         if port == "LLC":
             if not write:
                 work["ce:RETURN"] = size / self.profile.rate("local_cache_fabric_read_bytes_per_cycle")
@@ -599,6 +602,17 @@ class Hierarchy:
             return
         size = byte_count(ranges)
         if not levels:
+            policy = self.profile.calibration
+            if policy:
+                from gtsim_region_fills import aligned
+                unit = policy.dram_read_sector_bytes
+                charged = sum(b-a for a,b in aligned(ranges, unit))
+                self.stats["HBM:read_batches"] += 1
+                self.stats["HBM:requested_bytes"] += size
+                self.stats["HBM:estimated_sectors"] += charged // unit
+                if policy.round_dram_reads:
+                    # Service only. Never fill unrequested neighbours over dirty data.
+                    size = charged
             self.service(request, "HBM", size, callback)
             return
         level, rest = levels[0], levels[1:]

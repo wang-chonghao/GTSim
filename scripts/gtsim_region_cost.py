@@ -26,6 +26,9 @@ def operation(raw, profile):
             "kind",
             "depends",
             "op",
+            "lane_ops",
+            "semantic_op",
+            "semantic_elements",
             "dtype",
             "output_dtype",
             "elements",
@@ -122,11 +125,19 @@ def operation(raw, profile):
             "effective-byte cache hierarchy",
             raw,
         )
+    if kind == "vector_issue":
+        fields(raw, common | {"lane_ops"}, ("lane_ops",))
+        count = integer(raw["lane_ops"], "residual vector lane issues", 1)
+        fu, rate, *_ = profile.vector("bitwise", "uint32", "uint32")
+        require(fu == "SIMD", "unsupported issue proxy backend")
+        return Operation(name, deps, {"cu:SIMD": count / rate}, 0,
+                         {"pasm_extra_lane_ops": count}, "PASM residual SIMD issue proxy, uncalibrated")
     if kind == "vector":
         fields(
             raw,
             common
-            | {"op", "dtype", "output_dtype", "elements", "grain_mode", "conversion_pack", "rounding_groups", "replicas"},
+            | {"op", "dtype", "output_dtype", "elements", "grain_mode", "conversion_pack",
+               "rounding_groups", "replicas", "semantic_op", "semantic_elements"},
             ("op", "dtype", "elements"),
         )
         dtype = raw["dtype"]
@@ -148,6 +159,11 @@ def operation(raw, profile):
         )
         replicas = integer(raw.get("replicas", 1), "executing fragment replicas", 1)
         executed = replicas * sum(((n + grain - 1) // grain) * grain for n in groups)
+        useful, useful_flops = elements, flops
+        if "semantic_op" in raw or "semantic_elements" in raw:
+            useful = integer(raw["semantic_elements"], "semantic lane count")
+            require(useful <= executed, "semantic count exceeds physical execution")
+            useful_flops = profile.vector(raw["semantic_op"], dtype, output, pack)[5]
         if profile.calibration:
             tail, evidence = profile.calibration.vector_delay(profile, key, fu, rate, executed / rate)
             source += "; dependency=" + evidence
@@ -159,9 +175,9 @@ def operation(raw, profile):
             {f"cu:{fu}": executed / rate},
             tail,
             {
-                "useful_elements": elements,
+                "useful_elements": useful,
                 "executed_elements": executed,
-                "useful_flops": elements * flops,
+                "useful_flops": useful * useful_flops,
                 "executed_flops": executed * flops,
             },
             f"{key}: {source}",

@@ -73,6 +73,11 @@ class MissTracker:
                         break
         h.stats[level + ':merged_fill_bytes'] += byte_count(expanded) - byte_count(new)
         h.stats[level + ':fill_bytes'] += byte_count(new)
+        def touched(spans):
+            return sum((b-a)//unit for a,b in aligned(spans, unit))
+
+        h.stats[level + ':requested_lines'] += touched(expanded)
+        h.stats[level + ':issued_lines'] += touched(new)
         waiting = len(dependencies) + bool(new)
         assert waiting
 

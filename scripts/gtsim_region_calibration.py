@@ -12,6 +12,16 @@ class Calibration:
     l2_fill_bytes: int = 64
     llc_fill_bytes: int = 64
     merge_misses: bool = True
+    # ACU read accounting unit, separate from the hardware fill quantum.
+    dram_read_sector_bytes: int = 16
+    round_dram_reads: bool = False
+    # Optional streaming read envelope, decimal GB/s. Zero disables each limit.
+    dram_read_gbps_per_cta: float = 0
+    dram_read_saturation_gbps: float = 0
+    # External timing boundaries. Never inserted in the simulated event queue.
+    event_gap_us: float = 0
+    event_window_us: float = 0
+    event_launches: int = 1
     # Normalized aggregate service demand, not a measured port width.
     tsm_shared_fraction: float = 0.775
     dependency_latency: bool = True
@@ -24,7 +34,9 @@ class Calibration:
         for key, value in asdict(self).items():
             if key.endswith('_bytes'):
                 ok = type(value) is int and value > 0 and not value & (value - 1)
-            elif key in ('merge_misses', 'dependency_latency'):
+            elif key == 'event_launches':
+                ok = type(value) is int and value > 0
+            elif key in ('merge_misses', 'dependency_latency', 'round_dram_reads'):
                 ok = type(value) is bool
             else:
                 ok = type(value) in (int, float) and isfinite(value) and value >= 0
@@ -50,6 +62,24 @@ class Calibration:
     def line(self, level):
         return getattr(self, level.lower() + '_fill_bytes')
 
+    def read_limits(self, cta, size, mhz):
+        # All outstanding reads from this CTA share one injection budget.
+        # The device HBM constraint still arbitrates reads AND writes.
+        for resource, cap in ((f'cta{cta}:READ_INJECTION', self.dram_read_gbps_per_cta),
+                              ('device:READ_SATURATION', self.dram_read_saturation_gbps)):
+            if cap:
+                yield resource, size * mhz / (1000 * cap)
+
+    def comparison(self, report, mhz):
+        t = report['microseconds']
+        overhead = self.event_gap_us + self.event_window_us / self.event_launches
+        return dict(before_drain_us=report['compute_cycles'] / mhz,
+                    drain_us=report['drain_cycles'] / mhz,
+                    kernel_with_drain_us=t,
+                    external_us_per_launch=overhead,
+                    event_us_per_launch_if_serial=t + overhead if overhead else None,
+                    launches_per_window=self.event_launches)
+
     def tsm_rates(self, port, rate):
         resource = 'cu:TSM_MATRIX' if port == 'MATRIX_TSM_READ' else 'cu:TSM_GENERAL'
         rates = [(resource, rate)]
@@ -74,6 +104,7 @@ class Calibration:
 
     def report(self):
         return dict(settings=asdict(self), fill_policy='aligned read miss, byte LRU, exact writes',
+                    dram_policy='optional per-CTA injection and device-wide read constraints; ACU sectors estimated',
                     tsm_policy='separate matrix and general budgets with normalized common constraint',
                     source='provisional sensitivity settings; measured dependency entries override FU proxies')
 

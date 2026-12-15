@@ -623,15 +623,15 @@ class Simulator:
         require(self.completed_regions == expected["regions"], "region completion count mismatch")
         # Independent accounting catches dropped/duplicated service in the scheduler.
         actual = defaultdict(float)
-        for resource, value in self.service.items():
+        def service_key(resource):
             scope, name = resource.split(":", 1)
-            scope = "device" if scope == "device" else "cu" if scope.startswith("cu") else "ce"
-            actual[f"{scope}:{name}"] += value
+            return f"{scope.rstrip('0123456789')}:{name}"
+
+        for resource, value in self.service.items():
+            actual[service_key(resource)] += value
         requested = defaultdict(float, expected["physical_service_cycles"])
         for resource, value in self.dynamic_service.items():
-            scope, name = resource.split(":", 1)
-            scope = "device" if scope == "device" else "cu" if scope.startswith("cu") else "ce"
-            requested[f"{scope}:{name}"] += value
+            requested[service_key(resource)] += value
         # Compare full positive totals. Subtracting two large dynamic totals
         # before comparing a zero static budget magnifies rounding cancellation.
         for resource in actual.keys() | requested.keys():

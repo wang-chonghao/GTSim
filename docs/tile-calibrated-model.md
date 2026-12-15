@@ -1,5 +1,7 @@
 # Tile 模型的依赖延迟、缓存填充与 TSM 竞争
 
+[SDK, BM & DeepSeek](tile-calibration-evidence.md)
+
 在仓库根目录运行以下命令。原有命令仍默认使用 `basic`。为了逐项对照，新增的三项建模由 `--model calibrated` 启用。可以省略 `--calibration` 使用示例文件中的默认值，也可以只覆盖其中几个字段。
 
 ```sh

@@ -28,6 +28,26 @@ def synthetic(batch):
     return lines, spec
 
 
+class RollingWaitTests(unittest.TestCase):
+    def test_partially_outstanding(self):
+        raw, spec = synthetic(8)
+        seq = [raw[0],raw[1],"s.wait vldcnt(1)",raw[9],raw[2],
+               "s.wait vldcnt(1)",raw[10],"s.wait vldcnt(0)",raw[11]]
+        spec.update(rounds=3,lines=[1,len(seq)])
+        with self.assertRaises(ValueError):
+            parse_schedule(seq,spec)
+        spec["counter"] = "ordered_vector_loads"
+        plan = dict(parse_schedule(seq,spec),spec=spec,addresses=small_plan(8)["addresses"][:3])
+        ops = lower_copy_waits(copy_ops(1536),plan)
+        deps = {op["id"]:op["depends"] for op in ops}
+        self.assertEqual(deps["ld1w0"],[])
+        self.assertEqual(deps["ld2w0"],["ld0w0"])
+        self.assertEqual(deps["st0w0"],["ld0w0"])
+        self.assertIn("ld1w0",deps["st1w0"])
+        self.assertNotIn("ld2w0",deps["st1w0"])
+        self.assertEqual(sum(o.get("bytes",0) for o in ops),1536)
+
+
 def copy_ops(size=4096):
     return [dict(id="read", kind="memory", depends=[], access="read", allocation="data",
                  ranges=[[0, size]], logical_bytes=size, path="kvd", repeat=1),

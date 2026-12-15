@@ -12,7 +12,7 @@ from gtsim_region_model import require
 from gtsim_tile_export import digest
 
 
-PARSER_VERSION = "copy-waits-v3"
+PARSER_VERSION = "copy-waits-v4"
 EVIDENCE = Path(__file__).resolve().parents[1] / "configs/compiler-evidence"
 
 
@@ -121,8 +121,12 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
         require(origin in implementation["operations"], f"unknown PASM origin {origin}")
         first, last = spec["lines"]
         require(start < first <= last < end, f"{origin}: PASM range outside kernel")
-        require(all(last < a or first > b for a,b in intervals), "overlapping PASM ranges")
-        intervals.append((first,last))
+        # Interleaved single-round copies may share a wait, never a payload
+        # instruction. Ordinary contiguous slices remain exclusively owned.
+        owned = [(first,first),(last,last)] if "pair" in spec else [(first,last)]
+        require(all(hi < a or lo > b for lo,hi in owned for a,b in intervals),
+                "overlapping PASM ranges")
+        intervals.extend(owned)
         operation = implementation["operations"][origin]
         require(spec["device_nodes"] == operation["device_nodes"] and operation["copy_kinds"],
                 f"{origin}: device origin mismatch")
@@ -132,7 +136,12 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
                     and spec["allocation"] and len(spec["load_addresses"]) == spec["rounds"],
                     f"{origin}: missing reviewed copy geometry")
         try:
-            plan = parse_schedule(lines[first-1:last], spec)
+            if "pair" in spec:
+                from gtsim_sdk_pairs import paired
+                plan = paired(lines, spec, start, end)
+            else:
+                require("active_threads" not in spec, "masked transfer requires paired evidence")
+                plan = parse_schedule(lines[first-1:last], spec)
             if spec["kind"] == "sync":
                 plan["addresses"] = warp_ranges(device, spec, implementation["threads"])
         except RegisterConflict as exc:
@@ -141,7 +150,7 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
             plan = dict(reason=str(exc))
         plans[origin] = dict(spec=spec, **plan)
     from gtsim_sdk_refine import verify_supplements
-    refinements = verify_supplements(entry, lines, start, end, implementation, intervals)
+    refinements = verify_supplements(entry, lines, start, end, implementation, intervals, device)
     require(not (plans.keys() & refinements.keys()), "duplicate PASM origin")
     metadata["refinements"] = refinements
     kernel_text = "\n".join(lines[start-1:end-1])
@@ -416,8 +425,20 @@ def parse_schedule(lines, spec):
         group["waits"].append(item["wait"])
         group.setdefault("registers", []).append(item["reg"])
         group["bytes_per_warp"] = len(group["rounds"]) * spec["lane_bytes"] * 32
-    for left, right in zip(groups, groups[1:]):
-        require(max(left["waits"]) < min(right["loads"]), "partially outstanding group at next issue")
+    if any(max(a["waits"]) >= min(b["loads"]) for a,b in zip(groups, groups[1:])):
+        # A rolling vldcnt window may retire A while B is still in flight.
+        # Preserve per-warp completion gates without joining outstanding B.
+        # An unmodelled counter producer makes this schedule ambiguous.
+        require(not unrelated and spec.get("counter") == "ordered_vector_loads",
+                "unproved rolling load counter")
+        def completed(before):
+            return [i for i,x in enumerate(issued) if x["wait"] < before]
+
+        groups = [dict(epoch=x["epoch"], rounds=[i], loads=[x["line"]],
+                       stores=[x["store"]], waits=[x["wait"]], registers=[x["reg"]],
+                       bytes_per_warp=spec["lane_bytes"]*32,
+                       issue_after=completed(x["line"]), store_after=completed(x["store"]))
+                  for i,x in enumerate(issued)]
     return dict(groups=groups, waits=waits, path_verified=True, address_inputs=sorted(flow.used_inputs))
 
 
@@ -439,11 +460,16 @@ def warp_ranges(ir, spec, threads):
     load = ir.data(stores[0]["value"], "tirx.BufferLoad")
     indices = ir.data(load["indices"])
     require(len(indices) == 1, "expected flattened device addresses")
-    ramp = ir.data(indices[0], "tirx.Ramp")
+    guards = [ir.data(i) for i in stmts if ir.kind(i) == "tirx.IfThenElse"]
+    masked = "active_threads" in spec
+    require(len(guards)==int(masked) and not load.get("predicate") and not stores[0].get("predicate"),
+            "unverified predicate or active-lane guard")
+    ramp = ir.data(indices[0]) if ir.kind(indices[0]) == "tirx.Ramp" else None
     dtype, lanes = dtype_shape(load["dtype"])
     bits = ELEMENT_BITS[dtype]
-    require(ir.scalar(ramp["stride"], {}) == 1 and ir.scalar(ramp["lanes"], {}) == lanes
-            and lanes * bits == 8 * spec["lane_bytes"], "device vector width mismatch")
+    require((ramp is None and lanes == 1 or ramp is not None and ir.scalar(ramp["stride"], {}) == 1
+             and ir.scalar(ramp["lanes"], {}) == lanes) and lanes * bits == 8 * spec["lane_bytes"],
+            "device vector width mismatch")
     axes = {}
     for ref in ir.statements(ir.body):
         data = ir.data(ref)
@@ -452,7 +478,15 @@ def warp_ranges(ir, spec, threads):
             axes[ir.data(it["thread_tag"])] = (it["var"], ir.scalar(data["value"], {}))
     require(axes["threadIdx.x"][1] == threads, "expected one-dimensional thread layout")
     thread = axes["threadIdx.x"][0]
-    base = ramp["base"]
+    if masked:
+        guard = guards[0]
+        cond = ir.data(guard["condition"], "tirx.LT")
+        require(not guard["else_case"] and guard["then_case"] in stmts and
+                ir.kind(guard["then_case"]) == "tirx.BufferStore" and cond["a"] == thread and
+                ir.scalar(cond["b"], {}) == spec["active_threads"] and
+                ir.data(stores[0]["indices"]) == [thread] and not ramp and not loop,
+                "mask or scalar shared destination differs from device TIR")
+    base = ramp["base"] if ramp else indices[0]
     env = {i: 0 for i in ir.expressions(base) if ir.kind(i) == "tirx.Var"}
     # The receipt attests that outer loop/CTA coordinates translate the whole
     # rectangle. Recheck the entire translated footprint at every use below.
@@ -465,6 +499,8 @@ def warp_ranges(ir, spec, threads):
             ranges = []
             for lane in range(32):
                 env[thread] = warp * 32 + lane
+                if masked and env[thread] >= spec["active_threads"]:
+                    break
                 addr = ir.scalar(base, env) * bits
                 require(addr % 8 == 0, "unaligned lane")
                 ranges.append((addr//8, addr//8 + spec["lane_bytes"]))
@@ -490,12 +526,17 @@ def lower_copy_waits(ops, plan):
             ranges = sorted([a+start,b+start] for i in group["rounds"]
                             for a,b in plan["addresses"][i][warp])
             size = sum(b-a for a,b in ranges)
-            require(size == len(group["rounds"]) * spec["lane_bytes"] * 32, "partial warp footprint")
+            active = min(32, max(0, spec.get("active_threads",32*spec["warps"])-32*warp))
+            require(size == len(group["rounds"]) * spec["lane_bytes"] * active, "partial warp footprint")
+            if not active:
+                continue
             spans.extend(ranges)
             name = f"ld{index}w{warp}"
-            deps = [f"ld{index-1}w{warp}"] if index else read["depends"]
+            parents = group.get("issue_after", [index-1] if index else [])
+            deps = [f"ld{i}w{warp}" for i in parents] or read["depends"]
+            ready = [f"ld{i}w{warp}" for i in group.get("store_after", [index])]
             result.append(dict(read, id=name, depends=deps, ranges=ranges, logical_bytes=size))
-            result.append(dict(store, id=f"st{index}w{warp}", depends=[name], bytes=size))
+            result.append(dict(store, id=f"st{index}w{warp}", depends=ready, bytes=size))
     # Non-overlap and equality of union AND multiplicity. The shift and repeat
     # are copied unchanged. A tail, broadcast or padded write fails closed.
     footprint = union(spans)
@@ -582,6 +623,10 @@ def calibrate(document, sites, metadata, plans):
                 continue
             spec = plan["spec"]
             entry["pasm_lines"] = spec["lines"]
+            if plan.get("pair"):
+                entry["pair"] = plan["pair"]
+                entry["active_threads"] = spec.get("active_threads",32*spec["warps"])
+                entry["verification_scope"] = "copy path and source footprint; destination layout and cross-origin edges require review"
             if "address_inputs" in plan:
                 entry["address_inputs"] = plan["address_inputs"]
             if "source_line" in spec:

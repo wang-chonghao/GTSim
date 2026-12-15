@@ -35,6 +35,8 @@ def byte_size(n):
 
 def describe_op(op):
     kind = op["kind"]
+    if kind == "vector_issue":
+        return f"PASM SIMD +{op['lane_ops']:,} lane ops (proxy)"
     if kind == "vector":
         dtype = op["dtype"]
         if op.get("output_dtype", dtype) != dtype:

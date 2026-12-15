@@ -66,7 +66,29 @@ def footprint(t):
     return {k:union(v) for k,v in groups.items()}
 
 
-def compare(base, checked, ref, test):
+def indexed_replay(base, checked, report, inputs):
+    """Accept chunk_stream to DAG only by exactly reconstructing each indexed site."""
+    from copy import deepcopy
+    from gtsim_sdk_refine import refine
+    b = checked['analysis']
+    specs = {k:v for k,v in b['copy_calibration'].get('refinements',{}).items()
+             if v.get('kind')=='indexed'}
+    if not specs:
+        return {}
+    require(inputs is not None and sha(inputs.read_bytes())==report['inputs_sha256'],
+            'indexed replay needs the exact --inputs file')
+    expected = deepcopy(base)
+    refine(expected,specs,load(inputs))
+    summary = expected['analysis']['sdk_refinements']
+    require(all(v==b['sdk_refinements'].get(k) for k,v in summary.items()),
+            'indexed coverage mismatch')
+    origins = expected['analysis']['region_origins']
+    targets = {r['template'] for p in expected['phases'] for r in p['regions']
+               if origins.get(r['id']) in specs}
+    return {t['id']:t for t in expected['templates'] if t['id'] in targets}
+
+
+def compare(base, checked, ref, test, inputs=None):
     """A restricted equivalence check for same-tiling, memory-preserving edits."""
     for field in ('arch','memory_model','grid','launch_origin','cta','lanes','swizzle','allocations','views'):
         require(base.get(field)==checked.get(field),f'changed contract: {field}')
@@ -95,11 +117,16 @@ def compare(base, checked, ref, test):
             for dep in new['depends']:
                 if dep not in old['depends']:
                     added.append(dict(region=new['id'],dependency=dep))
+    indexed = indexed_replay(base,checked,test,inputs)
     templates = {t['id']:t for t in base['templates']}
     changed = []
     for t in checked['templates']:
         old = templates.pop(t['id'])
+        if t['id'] in indexed:
+            require(t==json.loads(json.dumps(indexed[t['id']])), 'indexed DAG differs from replay')
         excluded = ('operations','evidence')
+        if t['id'] in indexed:
+            excluded += ('execution','chunks')
         require({k:v for k,v in t.items() if k not in excluded} ==
                 {k:v for k,v in old.items() if k not in excluded}, 'changed tiling or pipeline')
         if old['operations']==t['operations']:
@@ -126,6 +153,7 @@ def main():
     parser.add_argument('--checked',type=Path,help='PASM --emit-region output')
     parser.add_argument('--reports',type=Path,nargs=2,metavar=('STANDARD','PASM'))
     parser.add_argument('--receipt',type=Path)
+    parser.add_argument('--inputs',type=Path,help='exact Tile inputs used for indexed PASM replay')
     parser.add_argument('--out',type=Path,required=True)
     args = parser.parse_args()
     if not (bool(args.checked)==bool(args.reports)==bool(args.receipt)):
@@ -157,7 +185,7 @@ def main():
                         'need the exact DSL from this validate-only report')
                 require(r['analysis']['copy_calibration']==dsl['analysis']['copy_calibration'],
                         'report binding mismatch')
-            report['comparison'] = compare(base,candidate,*reports)
+            report['comparison'] = compare(base,candidate,*reports,inputs=args.inputs)
             report['comparison']['hashes'] = {k:sha(data(p)) for k,p in
                 [('standard',args.standard),('checked',args.checked),('receipt',args.receipt)]}
         with args.out.open('x',encoding='utf8') as out:

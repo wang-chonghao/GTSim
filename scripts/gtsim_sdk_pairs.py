@@ -64,7 +64,7 @@ def scan(lines, first, last):
                 if not re.fullmatch(r'(tsmcnt|commit_group)\(\d+\)|vmem_fence_blk', args):
                     error = 'unsupported wait'
             elif not (STORE.fullmatch(op) or op in ('s.blksyn.defer','s.nop','vmem.fence.blk',
-                         'vmem.acp.commit.grp') or re.fullmatch(
+                         'vmem.acp.commit.grp','s.mulh.u32','s.csel.b32','s.not.b32') or re.fullmatch(
                          r'(?:[sv]\.(?:mov|add|mul|mull|mulw|madw|madl|and|or|xor|lop3|shll|shrl|bfe|'
                          r'cnvt|pcnvt|cmp|fma|mm|reg\.dchk)|tsm\.ld\.mat)(?:\.[a-z0-9]+)*',op)):
                 error = 'unverified control flow or instruction'

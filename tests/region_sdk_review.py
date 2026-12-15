@@ -81,6 +81,14 @@ class Review(unittest.TestCase):
             with self.assertRaises(ValueError):
                 paired(mutated,spec,1,8)
 
+    def test_interleaved_scalar_arithmetic(self):
+        code=['kernel:', 'vmem.ld.b32 vreg3, [0] @sreg[2:3]',
+              's.mulh.u32 sreg5, sreg5, sreg2', 's.csel.b32 sreg2, sreg17, sreg16',
+              's.not.b32 sreg2, sreg4', 's.wait vldcnt(0)', 'tsm.st.b32 vreg3, [vreg1]']
+        self.assertEqual(len(scan(code,2,7)['pairs']),1)
+        code[2]='s.mov.b32 sreg3, vreg3'
+        self.assertFalse(scan(code,2,7)['pairs'])
+
     def test_rounds_in_device_order(self):
         code = ['kernel:', 'vmem.ld.b32 vreg3, [4] @sreg[2:3]',
                 'vmem.ld.b32 vreg4, [0] @sreg[2:3]', 's.blksyn.defer 0x0, 0x0',
@@ -174,6 +182,43 @@ class Review(unittest.TestCase):
         self.assertEqual(sum(op.work['useful_flops'] for op in ops),16)
         self.assertEqual(sum(op.work['executed_flops'] for op in ops),64)
         self.assertEqual(ops[-1].depends,('b',))
+
+    def test_indexed_replay_uses_bound_indices(self):
+        import json
+        import tempfile
+        from gtsim_sdk_refine import refine
+        from gtsim_sdk_review import sha
+        spec = dict(kind='indexed',lines=[12,55],allocation='a',indices='idx',
+                    index_strides=[0]*3,source_strides=[0]*3,warp_slots=[[[1],[0]]],
+                    lane_bytes=4,row_bytes=4,row_count=2)
+        meta = dict(mode='standard',origins={},bundle_sha256='h',kernel='k',target='p',tilelang='t')
+        ops = [dict(kind='memory',id='ld',access='read',path='kvd',allocation='a',
+                    ranges=[[0,8]],logical_bytes=8,depends=[]),
+               dict(kind='port',port='TSM',id='st',bytes=8,depends=['ld'])]
+        ref=dict(grid=[1,1,1],analysis=dict(region_origins={'r':'load'},copy_calibration=meta),
+                 phases=[dict(iterations=1,regions=[dict(id='r',template='r',depends=[])])],
+                 templates=[dict(id='r',execution='chunk_stream',chunks=2,operations=ops)])
+        new=copy.deepcopy(ref)
+        plans={'load':spec}
+        new['analysis']['copy_calibration'].update(mode='pasm',refinements=plans)
+        refine(new,plans,dict(idx=[0,1]))
+        new=json.loads(json.dumps(new))
+        with tempfile.TemporaryDirectory() as folder:
+            file=Path(folder)/'idx.json'
+            file.write_bytes(b'{"idx":[0,1]}')
+            r=dict(input_sha256='b',kernel='k',inputs_sha256=sha(file.read_bytes()),profile_sha256='p',
+                   cache_library_sha256='c',effective_parameters={},implementation_sha256={},
+                   accounting=dict(work={}))
+            self.assertEqual(len(compare(ref,new,r,r,file)['changes']),1)
+            with self.assertRaises(ValueError):
+                compare(ref,new,r,r)
+            tampered=copy.deepcopy(new)
+            tampered['templates'][0]['operations'][1]['depends']=[]
+            with self.assertRaises(ValueError):
+                compare(ref,tampered,r,r,file)
+            file.write_bytes(b'{"idx":[1,0]}')
+            with self.assertRaises(ValueError):
+                compare(ref,new,r,r,file)
 
     def test_contract_delta(self):
         ref=dict(analysis=dict(region_origins={},copy_calibration=dict(

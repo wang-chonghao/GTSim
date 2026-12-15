@@ -72,3 +72,13 @@ reconstructs per-warp TIR byte ranges. It does not prove symbolic register
 address equivalence. A mismatched offset, mask, intervening branch or
 unreviewed counter semantics must block promotion. Check scale loads and
 execution-mask changes separately from copy coverage.
+
+### Indexed reads
+
+Pass the exact `--inputs tile_inputs.json` to `gtsim_sdk_review.py` for
+indexed kernels. Keep the paired validation reports. An ordinary
+`chunk_stream` can become an explicit per-warp DAG only if replaying
+the PASM plan against the bound indices reconstructs the **entire**
+replacement template, including edges, bytes and masks. Check the
+generated source for the address arithmetic and active lanes separately.
+The receipt and input hash bind the scenario, not real runtime indices.

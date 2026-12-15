@@ -39,6 +39,15 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_contract(doc,wrong)
 
+    def test_explicit_chunks_are_not_multiplied_twice(self):
+        t = dict(id='t',execution='chunk_stream',chunks=2,operations=[
+            dict(kind='memory',allocation='x',access='read',path='kvd',ranges=[[i,i+16]])
+            for i in (0,16)])
+        doc = dict(lanes=1,phases=[dict(iterations=3,regions=[dict(id='r',template='t')])],templates=[t])
+        self.assertEqual(ledger(doc)[0]['request:read'],96)
+        t.update(execution='stream',operations=[dict(kind='vector',op='add',elements=16)])
+        self.assertEqual(ledger(doc)[0]['lane:add'],96)
+
     def test_immutable_join(self):
         regs=[dict(id=x,template=x,reads=[x],writes=[],depends=[]) for x in ('a','b')]
         def read(x):

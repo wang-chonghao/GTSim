@@ -44,7 +44,9 @@ def instances(doc):
             weight = phase['iterations'] * doc['lanes']
             for field in ('operations','steady_operations','drain_operations'):
                 for op in t.get(field,[]):
-                    yield region, op, weight * (t['chunks'] if field=='operations' else 1)
+                    # chunk_stream is already an expanded list, like the runtime.
+                    repeat = t['chunks'] if field=='operations' and t.get('execution')!='chunk_stream' else 1
+                    yield region, op, weight * repeat
 
 
 def ledger(doc, read_groups=None):

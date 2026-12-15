@@ -121,6 +121,22 @@ class CalibrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             add_conversion_work(t,reviewed)
 
+    def test_mask_path_overlaps_existing_service(self):
+        ops=[dict(kind='mask_chain',id='ctrl',compare_steps=2,mask_steps=8,source='reviewed'),
+             dict(kind='vector_issue',id='simd',lane_ops=512),
+             dict(kind='delay',id='join',cycles=0,source='join',depends=['ctrl','simd'])]
+        d=compute(ops)
+        result=run(d,hw())
+        self.assertEqual(result['cycles'],16)
+        self.assertEqual(result['physical_service_cycles']['cu0:SIMD'],4)
+        self.assertEqual(run(d,hw(dependency_latency=False))['cycles'],4)
+        self.assertEqual(run(d,hw(mask_issue_cycles=0))['cycles'],8)
+        with self.assertRaises(ValueError):
+            run(d,Profile(default_profile(),'basic'))
+        for x in [dict(compare_steps=0),dict(mask_steps=-1),dict(mask_steps=True)]:
+            with self.assertRaises(ValueError):
+                run(compute([dict(ops[0],**x)]),hw())
+
     def test_vector_chain(self):
         for n,expected in [(32,40),(128,40),(256,41),(512,43),(1024,83),(4096,323)]:
             d = chain(n,10)

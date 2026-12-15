@@ -87,3 +87,22 @@ roughly one cycle for transfer and instruction bookkeeping. This is a
 sensitivity setting, not a measurement of an isolated SRAM. The chain
 also includes address dependencies. Check serial and parallel paths
 separately before promoting such a setting.
+
+### Execution-mask dependency path
+
+Only explicitly reviewed DSL can add a `mask_chain` in calibrated mode.
+An example is `{"id":"p","kind":"mask_chain","compare_steps":2,"mask_steps":8,"source":"reviewed E8M0"}`.
+This models the interval after a load until the warp can issue the next
+dependent instruction. In parallel, account for SIMD throughput once,
+and make the next load depend on both. The timer has no FU service or
+useful operations. It expires after `compare_steps * simd_cycles +
+mask_steps * mask_issue_cycles` cycles, or zero with dependency latency
+disabled. Generic `delay` keeps its existing basic-mode semantics.
+
+These are assumptions for sensitivity analysis. The defaults reuse the
+four-cycle SIMD latency proxy for each dependent compare, and assume one
+cycle per serial mask/control instruction. A flush is counted as an
+instruction only. No stall duration has been measured. Do not apply a
+timer to ordinary independent operations or statements on unverified
+branch paths. Counters or a controlled masked-conversion chain are needed
+before using this approximation as a default in the TIR adaptor.

@@ -31,6 +31,7 @@ class Calibration:
     tsm_shared_fraction: float = 0.775
     dependency_latency: bool = True
     # Unmeasured fallback chain intervals by FU (cycles).
+    mask_issue_cycles: float = 1
     simd_cycles: float = 4
     sfu_cycles: float = 4
     shuffle_cycles: float = 6

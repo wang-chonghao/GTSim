@@ -27,6 +27,8 @@ def operation(raw, profile):
             "depends",
             "op",
             "lane_ops",
+            "compare_steps",
+            "mask_steps",
             "semantic_op",
             "semantic_elements",
             "dtype",
@@ -61,6 +63,17 @@ def operation(raw, profile):
         label(dep)
     kind = raw["kind"]
     common = {"id", "kind", "depends"}
+    if kind == "mask_chain":
+        # Annotated path length only. The matching SIMD service remains
+        # on the parallel work edge. No additional FU reservation.
+        keys = ("compare_steps", "mask_steps", "source")
+        fields(raw, common | set(keys), keys)
+        compares = integer(raw["compare_steps"], "serial compares", 1)
+        controls = integer(raw["mask_steps"], "execution mask instructions", 1)
+        policy = profile.calibration
+        require(policy is not None, "mask_chain requires the calibrated model")
+        tail = compares * policy.simd_cycles + controls * policy.mask_issue_cycles
+        return Operation(name, deps, {}, tail if policy.dependency_latency else 0, {}, label(raw["source"]))
     if kind == "copy_command":
         fields(raw, common | {"commands"}, ("commands",))
         count = integer(raw["commands"], "copy commands", 1)

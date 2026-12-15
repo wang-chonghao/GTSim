@@ -477,6 +477,8 @@ class Hierarchy:
         work = {r: size / rate for r, rate in rates}
         fabric = None
         policy = self.profile.calibration
+        if port == "KVD" and not write and policy and policy.kvd_read_tail_cycles is not None:
+            latency = policy.kvd_read_tail_cycles
         if port == "HBM" and not write and policy:
             work.update(policy.read_limits(request.cta.number, size, self.profile.rate("core_frequency_mhz")))
         if port == "LLC":

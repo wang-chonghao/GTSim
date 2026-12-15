@@ -3,6 +3,7 @@ from dataclasses import dataclass, asdict, replace
 import json
 from math import isfinite
 from pathlib import Path
+from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,10 @@ class Calibration:
     # Optional streaming read envelope, decimal GB/s. Zero disables each limit.
     dram_read_gbps_per_cta: float = 0
     dram_read_saturation_gbps: float = 0
+    # Optional effective KVD-to-consumer read tail. This replaces only the
+    # ordinary read leg. Bypass paths, stores and lower-level increments
+    # keep their own profile latencies. None preserves the default.
+    kvd_read_tail_cycles: Optional[float] = None
     # External timing boundaries. Never inserted in the simulated event queue.
     event_gap_us: float = 0
     event_window_us: float = 0
@@ -32,6 +37,8 @@ class Calibration:
 
     def __post_init__(self):
         for key, value in asdict(self).items():
+            if key == 'kvd_read_tail_cycles' and value is None:
+                continue
             if key.endswith('_bytes'):
                 ok = type(value) is int and value > 0 and not value & (value - 1)
             elif key == 'event_launches':

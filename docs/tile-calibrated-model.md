@@ -72,3 +72,18 @@ python scripts/gtsim_region.py tests/data/tile_bundles/softmax8x1024.json.gz --m
 ## 回归与速度对照
 
 固定同一份 DSL、模型模式和缓存后端，对照调度优化前后的完整结果。调度器预存模板入度及后继，只在事件完成时唤醒对应节点，同时就绪的任务按 DSL 原始顺序处理。用 `host.load_validate_seconds` 查看载入和校验，用 `host.simulate_output_seconds` 查看模拟和输出。纯仿真计时需在 Program 构造完成后单独测量 Simulator.run()，避免把编译和文件输出计入调度收益。
+
+### Optional KVD read latency sensitivity
+
+`--model calibrated --calibration <json>` accepts `{"kvd_read_tail_cycles":90}`.
+This replaces the incremental KVD read leg only. An omitted or null value
+keeps the profile. It does not charge a second full hit time on top of
+the original KVD latency. It leaves KVD writes, L2 bypass of KVD, lower
+cache increments, transfer service and CTA admission alone.
+
+The independent hot single-warp pointer chain gave about 91 cycles per
+dependent step at 1300 MHz across unroll factors. A 90-cycle tail reserves
+roughly one cycle for transfer and instruction bookkeeping. This is a
+sensitivity setting, not a measurement of an isolated SRAM. The chain
+also includes address dependencies. Check serial and parallel paths
+separately before promoting such a setting.

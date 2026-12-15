@@ -45,6 +45,24 @@ class CalibrationTests(unittest.TestCase):
             self.assertEqual(r['bytes:HBM:read'],expected)
             self.assertEqual(r['LLC:fill_bytes'],5)
 
+    def test_read_tail_is_incremental_and_local(self):
+        def check(d,count):
+            base = run(d,hw())
+            zero = run(d,hw(kvd_read_tail_cycles=0))
+            tuned = run(d,hw(kvd_read_tail_cycles=90))
+            self.assertAlmostEqual(tuned['cycles']-zero['cycles'],count*90)
+            self.assertAlmostEqual(base['cycles']-zero['cycles'],count*8)
+            for key,counted in base['memory_stats'].items():
+                if 'bytes' in key:
+                    self.assertEqual(counted,tuned['memory_stats'][key])
+            self.assertEqual(base['physical_service_cycles'],tuned['physical_service_cycles'])
+        check(loads([[[0,1]]]*3,True),3)
+        check(loads([[[0,1]]]*3,True,'l2'),0)
+        check(memory_program(128,'write',1),0)
+        for bad in (-1, True, float('nan')):
+            with self.assertRaises(ValueError):
+                Calibration(kvd_read_tail_cycles=bad)
+
     def test_read_injection_budget(self):
         d = loads([[[0,64]],[[64,128]]])
         p = hw(dram_read_gbps_per_cta=0.13,dram_read_saturation_gbps=1.3)

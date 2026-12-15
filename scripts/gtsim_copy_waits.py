@@ -121,9 +121,14 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
         require(origin in implementation["operations"], f"unknown PASM origin {origin}")
         first, last = spec["lines"]
         require(start < first <= last < end, f"{origin}: PASM range outside kernel")
-        # Interleaved single-round copies may share a wait, never a payload
+        # Interleaved copies may share a wait, never a payload
         # instruction. Ordinary contiguous slices remain exclusively owned.
-        owned = [(first,first),(last,last)] if "pair" in spec else [(first,last)]
+        interleaved = 'pair' in spec or 'pairs' in spec
+        if interleaved:
+            from gtsim_sdk_pairs import payload_lines
+            owned = payload_lines(spec)
+        else:
+            owned = [(first,last)]
         require(all(hi < a or lo > b for lo,hi in owned for a,b in intervals),
                 "overlapping PASM ranges")
         intervals.extend(owned)
@@ -136,7 +141,7 @@ def bind_evidence(bundle, semantic, device, implementation, evidence):
                     and spec["allocation"] and len(spec["load_addresses"]) == spec["rounds"],
                     f"{origin}: missing reviewed copy geometry")
         try:
-            if "pair" in spec:
+            if interleaved:
                 from gtsim_sdk_pairs import paired
                 plan = paired(lines, spec, start, end)
             else:
@@ -623,8 +628,9 @@ def calibrate(document, sites, metadata, plans):
                 continue
             spec = plan["spec"]
             entry["pasm_lines"] = spec["lines"]
-            if plan.get("pair"):
-                entry["pair"] = plan["pair"]
+            if plan.get("pair") or plan.get("pairs"):
+                field = "pair" if plan.get("pair") else "pairs"
+                entry[field] = plan[field]
                 entry["active_threads"] = spec.get("active_threads",32*spec["warps"])
                 entry["verification_scope"] = "copy path and source footprint; destination layout and cross-origin edges require review"
             if "address_inputs" in plan:

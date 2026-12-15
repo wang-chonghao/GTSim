@@ -81,6 +81,29 @@ class Review(unittest.TestCase):
             with self.assertRaises(ValueError):
                 paired(mutated,spec,1,8)
 
+    def test_rounds_in_device_order(self):
+        code = ['kernel:', 'vmem.ld.b32 vreg3, [4] @sreg[2:3]',
+                'vmem.ld.b32 vreg4, [0] @sreg[2:3]', 's.blksyn.defer 0x0, 0x0',
+                's.wait vldcnt(1)', 'tsm.st.b32 vreg3, [4 + vreg1]',
+                's.wait vldcnt(0)', 'tsm.st.b32 vreg4, [vreg1]']
+        a,b = scan(code,2,8)['pairs']
+        spec = dict(kind='sync',rounds=2,pairs=[b,a],lines=[2,8],lane_bytes=4,
+                    counter='ordered_vector_loads',load_addresses=[b['load_address'],a['load_address']])
+        plan = paired(code,spec,1,9)
+        self.assertEqual([g['rounds'] for g in plan['groups']],[[1],[0]])
+        self.assertEqual([g['issue_after'] for g in plan['groups']],[[],[]])
+        self.assertEqual([g['store_after'] for g in plan['groups']],[[0],[0,1]])
+        for change in [dict(pair=a),dict(pairs=[b,b]),dict(rounds=3),dict(active_threads=16),
+                       dict(load_addresses=list(reversed(spec['load_addresses']))),
+                       dict(pairs=[dict(b,wait=5),a]),dict(lines=[3,8])]:
+            with self.assertRaises(ValueError):
+                paired(code,dict(spec,**change),1,9)
+        for op in ['s.cbr BB0_1','v.mov.b32 vreg4, vreg7','s.wait vldcnt(0)']:
+            changed = code.copy()
+            changed[3] = op
+            with self.assertRaises(ValueError):
+                paired(changed,spec,1,9)
+
     def test_masked_pair(self):
         lines=['kernel:', 'v.cmp.lt.i32 sreg2, vreg17, 0x18','s.lop.emsk sreg3, sreg2 # 0x8',
                's.cbr.az emsk, BB0_2','vmem.ld.b32 vreg1, [0] @sreg[2:3]',

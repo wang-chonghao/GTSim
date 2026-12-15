@@ -83,23 +83,58 @@ def scan(lines, first, last):
     return dict(pairs=pairs,other_loads=rejected,static_opcodes=dict(hist))
 
 
+def payload_lines(spec):
+    """Disjoint ownership includes every payload, but not shared wait instructions."""
+    require(not ('pair' in spec and 'pairs' in spec), 'ambiguous copy evidence')
+    pairs = spec.get('pairs', [spec.get('pair')])
+    require(isinstance(pairs,list) and pairs and all(isinstance(p,dict) for p in pairs),
+            'missing PASM pair list')
+    flat = [p.get(field) for p in pairs for field in ('load','store')]
+    require(all(type(n) is int for n in flat) and len(set(flat))==len(flat),
+            'invalid or duplicate payload line')
+    require(spec['lines']==[min(flat),max(flat)],'pair envelope mismatch')
+    return [(n,n) for n in flat]
+
+
 def paired(lines, spec, begin, end):
-    first, last = spec['lines']
-    require(begin < first < last < end and spec['kind']=='sync' and spec['rounds']==1,
-            'one load/store pair per origin required')
-    matches = [p for p in scan(lines,first,last)['pairs'] if p['load']==first and p['store']==last]
-    require(len(matches)==1 and matches[0]==spec['pair'], 'PASM pair differs from reviewed operands or wait')
-    p = matches[0]
-    require(p['lane_bytes']==spec['lane_bytes'] and spec['load_addresses']==[p['load_address']],
-            'pair width or source mismatch')
-    require(not p['threshold'] or spec.get('counter')=='ordered_vector_loads',
+    """Pairs in Device TIR round order. Issue and store order come from PASM."""
+    payload_lines(spec)
+    first,last = spec['lines']
+    pairs = spec['pairs'] if 'pairs' in spec else [spec['pair']]
+    require(begin < first < last < end and spec['kind']=='sync' and len(pairs)==spec['rounds'],
+            'expected one load/store pair per round')
+    found = {p['load']:p for p in scan(lines,first,last)['pairs']}
+    require(all(found.get(p['load'])==p for p in pairs),'PASM pair differs from reviewed operands or wait')
+    require(all(p['lane_bytes']==spec['lane_bytes'] for p in pairs) and
+            spec['load_addresses']==[p['load_address'] for p in pairs], 'pair width or source mismatch')
+    require(not any(p['threshold'] for p in pairs) or spec.get('counter')=='ordered_vector_loads',
             'unproved nonzero counter semantics')
     if 'active_threads' in spec:
+        require(len(pairs)==1,'unsupported multi-round prefix mask')
         verify_guard(lines, spec, begin, end)
-    group = dict(epoch=0,rounds=[0],loads=[first],stores=[last],waits=[p['wait']],
-                 registers=[p['register']],bytes_per_warp=32*p['lane_bytes'])
-    return dict(groups=[group],waits=[dict(line=p['wait'],threshold=p['threshold'],completed=[first])],
-                path_verified=True, pair=p)
+    ordered = sorted(enumerate(pairs),key=lambda x:x[1]['load'])
+    if len(pairs)>1:
+        # A deferred barrier inside *every* live interval does not
+        # separate the rounds. Keep the original external region fences.
+        lo = max(p['load'] for p in pairs)
+        hi = min(p['store'] for p in pairs)
+        require(not any(op.startswith(('s.cbr','simt.','s.lop.emsk','s.savepc','s.br')) or
+                        (op.startswith('s.blksyn') and not (op=='s.blksyn.defer' and lo<n<hi))
+                        for n,op,_ in instructions(lines,first,last)),
+                'control or barrier crosses copy rounds')
+    groups, waits = [], {}
+    for original,p in ordered:
+        def completed(boundary):
+            return [j for j,(_,prior) in enumerate(ordered) if prior['wait']<boundary]
+        group = dict(epoch=0,rounds=[original],loads=[p['load']],stores=[p['store']],waits=[p['wait']],
+                     registers=[p['register']],bytes_per_warp=32*p['lane_bytes'])
+        if len(pairs)>1:
+            group.update(issue_after=completed(p['load']),store_after=completed(p['store']))
+        groups.append(group)
+        waits.setdefault(p['wait'],dict(line=p['wait'],threshold=p['threshold'],completed=[]))[
+            'completed'].append(p['load'])
+    return dict(groups=groups,waits=[waits[n] for n in sorted(waits)],path_verified=True,
+                **({'pair':pairs[0]} if 'pair' in spec else {'pairs':pairs}))
 
 
 def verify_guard(lines, spec, begin, end):

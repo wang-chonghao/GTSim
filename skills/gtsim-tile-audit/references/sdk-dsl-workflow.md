@@ -59,3 +59,16 @@ done
 2. 从编译产物按序言、稳态和尾段分别推导每 CTA 的矩阵分型及操作数、逐 warp 读取序列、有效 lane、融合乘加、清零、归约、比较、转换和输出。逐个寄存器追踪读取、等待、使用和下一次发射，检查是否跨越语义区域。wait 可限制同一 warp 的下一组读取，不能直接改成全 CTA 屏障。对指令流中 pipe_flush 和被掩码的指令，只列出现次数和依赖，不能按出现次数乘一个猜测的固定周期。
 3. 调用 `ledger(doc)` 按每 CTA 检查计算和带宽舍入前的工作，包含流水首段、稳态、尾段。用 `check_contract(parent, candidate, joined_reads)` 核对不变项。默认逐区域守恒，只有有证据时才传入成对的相邻只读区域 ID。移动读取时必须独立证明源只读、地址域不变、每个 warp 的 RAW 顺序和寄存器发布点，记录保留的保守依赖。此检查不证明运行时路径、数值、寄存器存活或占用率。
 4. 对比每 CTA 的静态访问、每 warp 请求、全卡执行量及 HBM 计数。用独立推导值对账，不能把两版 DSL 共有的漏项当作通过。检查新 DSL 的 validate-only 报告、profile、缓存库、计费与有效 FLOP，再回放完全相同的输入。给出新增、消除、未覆盖的指令及剩余误差。仍有关键证据缺失的，只给诊断结果，不给精度背书。
+
+### Interleaved ordinary copies with more than one device round
+
+For one unrolled device origin with R unguarded rounds, use `pairs` in
+**Device TIR round order** and `load_addresses` in that same order. Bind
+each round separately with the generated source and destination offsets.
+Set `lines` to the enclosing first load and last store. Shared waits are
+allowed, shared payload instructions are not. The verifier replays the
+PASM issue order, checks consumer thresholds and register identity, and
+reconstructs per-warp TIR byte ranges. It does not prove symbolic register
+address equivalence. A mismatched offset, mask, intervening branch or
+unreviewed counter semantics must block promotion. Check scale loads and
+execution-mask changes separately from copy coverage.

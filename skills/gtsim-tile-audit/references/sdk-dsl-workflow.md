@@ -82,3 +82,9 @@ the PASM plan against the bound indices reconstructs the **entire**
 replacement template, including edges, bytes and masks. Check the
 generated source for the address arithmetic and active lanes separately.
 The receipt and input hash bind the scenario, not real runtime indices.
+
+### Separate indexed payloads from private address generation
+
+Check the inventory's `private_candidates` against the generated source and stack metadata. Inspect `vmem.ld.*.ga.p`, thread-indexed stores, the register holding the stack base, the actual active mask, and the counter waits between index and payload. The inventory flags static candidates and cannot exclude other private operations. A source local array may be materialized in private memory without an allocator spill. Do not count each such operation as an HBM miss.
+
+A successful indexed replay validates payload geometry and the modeled dependencies. It leaves the private route and cost open. Report those limits even if the predicted time is close. For a sensitivity run, preserve all payload operations, add explicit private traffic separately, verify the incremental bytes, and compare both variants under identical memory settings. Keep all-masked index groups separate from valid groups. A skipped payload alone does not prove the predicate's index load was skipped. Preserve all repeated zero writes to TSM. Do not transfer a full-mask estimate to a partially masked workload.

@@ -16,6 +16,17 @@ from gtsim_region_model import Profile, default_profile
 
 
 class Review(unittest.TestCase):
+    def test_private_access_inventory_is_scoped_and_static(self):
+        from gtsim_sdk_review import private_access_candidates
+        lines = ["vmem.st.b32 vreg0, [%tid]", "vmem.ld.b32 vreg0, [vreg1]",
+                 "; vmem.ld.b32.ga.p vreg2, [vreg4]", "vmem.st.b32 vreg0, [5 + %tid]",
+                 "vmem.ld.b32.ga.p vreg1, [sreg3]", "vmem.ld.b32 vreg0, [vreg1] ; %tid"]
+        found = private_access_candidates(lines,2,6)
+        self.assertEqual(found['static_read_lines'],[5])
+        self.assertEqual(found['static_write_lines'],[4])
+        self.assertTrue(found['needs_review'])
+        self.assertFalse(private_access_candidates(lines,2,3)['needs_review'])
+
     def test_machine_visits(self):
         lines = ['kernel:', 'v.mov.b32 a,b', 'loop:', 'v.add.f32 a,b,c',
                  's.wait pipe_flush', 's.cbr.az r,loop', 'simt.exit']
@@ -218,7 +229,9 @@ class Review(unittest.TestCase):
             r=dict(input_sha256='b',kernel='k',inputs_sha256=sha(file.read_bytes()),profile_sha256='p',
                    cache_library_sha256='c',effective_parameters={},implementation_sha256={},
                    accounting=dict(work={}))
-            self.assertEqual(len(compare(ref,new,r,r,file)['changes']),1)
+            delta = compare(ref,new,r,r,file)
+            self.assertEqual(len(delta['changes']),1)
+            self.assertTrue(any('index scratch' in x for x in delta['review_required']))
             with self.assertRaises(ValueError):
                 compare(ref,new,r,r)
             tampered=copy.deepcopy(new)

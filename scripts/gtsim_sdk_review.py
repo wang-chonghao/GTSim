@@ -14,7 +14,7 @@ import re
 from gtsim_copy_waits import unique_keys
 from gtsim_region_schema import require
 from gtsim_region_memory import union
-from gtsim_sdk_pairs import scan
+from gtsim_sdk_pairs import instructions, scan
 from gtsim_sdk_refine import check_coverage
 
 
@@ -31,6 +31,20 @@ def load(path):
     return json.loads(data(path),object_pairs_hook=unique_keys)
 
 
+def private_access_candidates(lines, first, last):
+    """Flag candidate stack operations without asserting a route or dynamic count."""
+    reads, writes = [], []
+    for n, op, args in instructions(lines, first, last):
+        if op.startswith("vmem.ld.") and (op.endswith(".ga.p") or "%tid" in args):
+            reads.append(n)
+        if op.startswith("vmem.st.") and (op.endswith(".ga.p") or "%tid" in args):
+            writes.append(n)
+    return dict(static_read_lines=reads, static_write_lines=writes,
+                needs_review=bool(reads or writes),
+                scope="Candidate private accesses only. Check HG, stack base and active lanes. "
+                      "No dynamic count or cache route established.")
+
+
 def inventory(dsl, asm):
     a = dsl['analysis']
     binding = a['copy_calibration']
@@ -44,6 +58,7 @@ def inventory(dsl, asm):
                  if re.match(r'^\s*(?:\.(?:size|section|kernel|type|globl)\s|[a-zA-Z_]\w*:)',l)
                  and not re.match(r'^\s*BB\d+_\d+:',l)),len(lines)+1)-1
     items = scan(lines,first,last)
+    items["private_candidates"] = private_access_candidates(lines,first,last)
     origins = defaultdict(list)
     for phase in dsl['phases']:
         for r in phase['regions']:
@@ -139,10 +154,14 @@ def compare(base, checked, ref, test, inputs=None):
         changed.append(dict(template=t['id'],origin=origin,lines=evidence.get('lines',evidence.get('pasm_lines')),
                             before=len(old['operations']),after=len(t['operations'])))
     require(not templates,'dropped templates')
+    pending = ['dynamic path and repetitions', 'TSM destination and lifetime',
+               'issue dependencies across origins', 'matching measured executable']
+    if indexed:
+        pending.append('Indexed payload and wait edges verified separately from index scratch. '
+                       'Private index reloads, stores and their service time are not verified by this replay.')
     return dict(status='structural_checks_passed',changes=changed,additional_dependencies=added,
                 work_delta={k:y.get(k,0)-x.get(k,0) for k in sorted(x.keys()|y.keys()) if x.get(k)!=y.get(k)},
-                review_required=['dynamic path and repetitions','TSM destination and lifetime',
-                                 'issue dependencies across origins','matching measured executable'])
+                review_required=pending)
 
 
 def main():

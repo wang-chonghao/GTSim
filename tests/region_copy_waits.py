@@ -29,6 +29,20 @@ def synthetic(batch):
 
 
 class RollingWaitTests(unittest.TestCase):
+    def test_wide_address_math_does_not_clobber_payload(self):
+        seq,spec=synthetic(8)
+        seq[1:1]=['s.cnvt.u64.u32 sreg[10:11], sreg2',
+                  's.mulw.u64.u32 sreg[12:13], sreg10, sreg2',
+                  'v.cnvt.i64.i32 vreg[44:45], vreg50']
+        spec['lines']=[1,len(seq)]
+        self.assertEqual(len(parse_schedule(seq,spec)['groups']),1)
+        seq[3]='v.cnvt.i64.i32 vreg[44:45], vreg3'
+        with self.assertRaises(ValueError):
+            parse_schedule(seq,spec)
+        seq[3]='v.cnvt.i64.i32 vreg[2:3], vreg50'
+        with self.assertRaises(ValueError):
+            parse_schedule(seq,spec)
+
     def test_partially_outstanding(self):
         raw, spec = synthetic(8)
         seq = [raw[0],raw[1],"s.wait vldcnt(1)",raw[9],raw[2],

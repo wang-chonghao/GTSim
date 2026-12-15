@@ -175,8 +175,8 @@ LOAD = re.compile(r"vmem\.ld\.b(8|16|32|64)(?:x(\d+))?(?:\.sign)?")
 STORE = re.compile(r"tsm\.st\.b(8|16|32|64)(?:x(\d+))?")
 REG = re.compile(r"vreg(?:\[(\d+):(\d+)\]|(\d+))")
 # Only these side instructions have reviewed effects within a copy slice.
-ALU = set("""s.and.b32 s.add.i32 s.shll.b32 s.cnvt.u32.u16 s.mull.i32
-v.bfe.b32 v.cmp.eq.i32 v.cnvt.bf16.f32.rtte v.cnvt.u64.u32 v.xor.b32 v.mov.v2s s.mov.b64 s.mov.b32 s.or.b32 s.lop.emsk v.mov.b32 v.madl.i32 v.shll.b32 v.and.b32
+ALU = set("""s.and.b32 s.add.i32 s.shll.b32 s.cnvt.u32.u16 s.cnvt.u64.u32 s.mulw.u64.u32 s.mull.i32
+v.bfe.b32 v.cmp.eq.i32 v.cnvt.bf16.f32.rtte v.cnvt.u64.u32 v.cnvt.i64.i32 v.xor.b32 v.mov.v2s s.mov.b64 s.mov.b32 s.or.b32 s.lop.emsk v.mov.b32 v.madl.i32 v.shll.b32 v.and.b32
 v.or.b32 v.cmp.gt.i32 v.shrl.b32 v.lop3.b32 v.add.co.u32 v.add.ci.u32 v.madw.i64.i32
 v.cnvt.f32.bf16 v.cnvt.tf32.f32.rtta v.cnvt.u32.u16 v.cmp.eq.i16""".split())
 

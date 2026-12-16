@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-06",
+  "date": "2026-12-16",
   "topology": "80 CU / 20 CE / 4 CU per CE, user-selected exploration",
   "frequency_mhz": 1300,
-  "base_sha256": "83caa0beaf5d0f5e3435e3d9e7b55d017cfd5f29a330749703543d1f0d6bbfa8",
-  "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51",
+  "base_sha256": "71dde37eb8f7cf97d1b75acb1f160d6842fac7987de765d88ea303156943c32c",
+  "profile_sha256": "d17bac7eed063e98aa6741d5c1d371e8c6901ee3f9d48cce1c2be7a71da9e226",
   "changes": {
     "tile_peak.cube.float16.float32": {
       "ppu15": "8192 user_fp16_peak",
@@ -120,6 +120,10 @@
     "cost.fma.custom[tfloat32].*.0": {
       "ppu15": null,
       "ppu17": "SIMD 128 1 1 2 flop 2 ppu17_preserve_fp16_dtype_ratio"
+    },
+    "matrix_tsm_read_source": {
+      "ppu15": "v3_acu_inferred_per_cu_peak_provisional_user_trial",
+      "ppu17": "inherited_ppu15_v3_acu_peak_assumption"
     }
   },
   "actual_tflops": {
@@ -131,5 +135,6 @@
     "vector_fp64_fma": 6.656
   },
   "historical_profile": "history/39cu-20261202/device.cfg",
-  "existing_results_rerun": false
+  "existing_results_rerun": false,
+  "base_lf_sha256": "130105061adb04c86ed4ddf563e85c665dcfe1d575a9ca774561da7a4dc57d75"
 }

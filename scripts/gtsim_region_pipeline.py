@@ -5,6 +5,7 @@ domains. The pass knows no operator names or kernel shapes. A data partition is
 legal only if no writer in one chunk aliases an access in another chunk.
 """
 
+from collections import Counter, defaultdict
 from copy import deepcopy
 from math import isclose
 from math import prod
@@ -51,6 +52,55 @@ def conflicts(document, left, right, distance=0, iterations=1):
             for i in range(steps):
                 if overlaps(ranges(av, i), ranges(bv, i + distance)):
                     return True
+    return False
+
+
+def chunk_conflicts(document, left, right, iterations):
+    """Check RAW/WAR/WAW between different chunks, allowing read sharing.
+
+    Equal grid and iteration translations preserve every relative offset.
+    Sweep half-open intervals once per allocation in that case. Otherwise
+    keep the full translated-pair proof (including conservative rejections).
+    """
+    def pairwise():
+        return any(conflicts(document, a, b, iterations=iterations)
+                   for i, a in enumerate(left) for j, b in enumerate(right) if i != j)
+
+    if len(left) < 8:
+        return pairwise()
+    internal = left is right
+    events = defaultdict(list)
+    translations = {}
+    for side, chunks in enumerate((left,) if internal else (left, right)):
+        for i, chunk in enumerate(chunks):
+            for mode in ("reads", "writes"):
+                for name in chunk[mode]:
+                    view = document["views"][name]
+                    alloc = view["allocation"]
+                    shift = tuple(view.get("shift", (0,) * 5)[:4])
+                    if translations.setdefault(alloc, shift) != shift:
+                        return pairwise()
+                    for lo, hi in ranges(view):
+                        if lo >= hi:
+                            return pairwise()
+                        events[alloc].append((lo, 1, side, mode == "writes", i))
+                        events[alloc].append((hi, -1, side, mode == "writes", i))
+
+    for spans in events.values():
+        # At equal offsets releases precede acquisitions. Counts retain
+        # multiple live spans from one chunk without self-conflicting.
+        active = defaultdict(Counter)
+        for _, delta, side, write, i in sorted(spans):
+            if delta == 1:
+                other = side if internal else 1 - side
+                for flag in ((True, False) if write else (True,)):
+                    owners = active[other, flag]
+                    if len(owners) > int(i in owners):
+                        return True
+            owners = active[side, write]
+            owners[i] += delta
+            if not owners[i]:
+                del owners[i]
     return False
 
 
@@ -163,21 +213,11 @@ def infer_pipeline(
                 continue
             chunks = accepted[name]
             # Check internal independence as well as every previously fused access.
-            independent = not any(
-                conflicts(document, a, b, iterations=phase["iterations"])
-                for i, a in enumerate(chunks)
-                for j, b in enumerate(chunks)
-                if i != j
-            )
+            independent = not chunk_conflicts(document, chunks, chunks, phase["iterations"])
             compatible = independent and all(
                 (fusion_domains is None or fusion_domains.get(r["id"]) == fusion_domains.get(name))
                 and len(accepted[r["id"]]) == len(chunks)
-                and not any(
-                    conflicts(document, a, b, iterations=phase["iterations"])
-                    for i, a in enumerate(accepted[r["id"]])
-                    for j, b in enumerate(chunks)
-                    if i != j
-                )
+                and not chunk_conflicts(document, accepted[r["id"]], chunks, phase["iterations"])
                 for r in group
             )
             if not compatible:

@@ -1237,18 +1237,22 @@ static void shared_duplex_budget() {
         }
         check(submitted==16 && done.size()==16,"shared queue failed to recover");
     }
-    auto cfg=load_device_profile(DeviceArch::PPU15);
-    cfg.num_sms=1; cfg.silence_mode=true;
-    DAG dag;
-    for (int block=0;block<2;++block) {
-        auto op=block ? OpType::ST_REG2SRAM : OpType::LD_SRAM2REG;
-        auto* n=add(dag,block ? "ppu15.shared_store" : "ppu15.shared_load",TransferWork{op},0,Tile(0,0,1,32),block);
-        n->data_type=DataType::FP32;
-        dag.block_resources[block]={1,0,128};
+    // Both blocks issue 128 B. Check contention and the exact-fit case.
+    for (int bandwidth : {128, 256}) {
+        auto cfg=load_device_profile(DeviceArch::PPU15);
+        cfg.sram_bandwidth_bytes_per_cycle=bandwidth;
+        cfg.num_sms=1; cfg.silence_mode=true;
+        DAG dag;
+        for (int block=0;block<2;++block) {
+            auto op=block ? OpType::ST_REG2SRAM : OpType::LD_SRAM2REG;
+            auto* n=add(dag,block ? "ppu15.shared_store" : "ppu15.shared_load",TransferWork{op},0,Tile(0,0,1,32),block);
+            n->data_type=DataType::FP32;
+            dag.block_resources[block]={1,0,128};
+        }
+        Simulator sim(&dag,cfg,true); run(sim);
+        check(dag.nodes[0]->start==dag.nodes[1]->start && std::abs(dag.nodes[0]->end-dag.nodes[1]->end)==(bandwidth == 128 ? 1 : 0),
+              "blocks did not share the CU TSM port");
     }
-    Simulator sim(&dag,cfg,true); run(sim);
-    check(dag.nodes[0]->start==dag.nodes[1]->start && std::abs(dag.nodes[0]->end-dag.nodes[1]->end)==1,
-          "blocks did not share the CU TSM port");
 }
 
 static void shared_request_rate() {

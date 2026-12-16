@@ -1,0 +1,36 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\control",
+  "factor": "v_slots",
+  "control_us": 44.91707786181177,
+  "candidates": [
+    {
+      "case": "v_slots_1",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r3\\v_slots_1",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "1"
+      ],
+      "us": 46.85072572451822,
+      "residency": 2,
+      "cube_busy": 0.2207220066151969
+    }
+  ]
+}

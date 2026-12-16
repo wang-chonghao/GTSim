@@ -1,4 +1,4 @@
-"""Effective-byte cache hierarchy for region events (no cache-line rounding).
+"""Hierarchy for effective-byte service with opt-in calibrated read fills.
 
 Admission credits are explicit byte windows derived from the profile's request
 limits and a declared request quantum. A tile consumes ceil(bytes/quantum)
@@ -262,6 +262,7 @@ class Request:
     quantum: int = 0
     keys: tuple = ()
     repetitions: int = 1
+    hazard_ranges: tuple = ()
 
 
 class Hierarchy:
@@ -279,9 +280,13 @@ class Hierarchy:
             and p.values["fabric_direction_policy"] == "equal_ready",
             "region hierarchy requires equal-CE/equal-ready-direction NoC arbitration",
         )
+        self.fills = None
+        if p.calibration:
+            from gtsim_region_fills import MissTracker
+            self.fills = MissTracker(self)
         self.caches = {}
         self.capacity = dict(
-            LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes"), KVD=p.count("kvd_bytes")
+            LLC=p.count("device_cache_bytes"), L2=p.count("local_cache_bytes", 0), KVD=p.count("kvd_bytes")
         )
         self.limits = {level: values["effective"] for level, values in p.memory_limits().items()}
         self.used = Counter()
@@ -320,7 +325,8 @@ class Hierarchy:
     def levels(self, request):
         if request.operation["access"] == "atomic_add":
             return ("LLC",)
-        return ("KVD", "L2", "LLC") if request.operation["path"] == "kvd" else ("L2", "LLC")
+        route = ("KVD", "L2", "LLC") if request.operation["path"] == "kvd" else ("L2", "LLC")
+        return tuple(level for level in route if self.capacity[level] > 0)
 
     def submit(self, cta, state, operation, callback):
         x, y, z = self.sim.program.address_coordinates(cta.number, cta.program)
@@ -341,6 +347,11 @@ class Hierarchy:
         # Address serialization is separate from cache-entry admission. No
         # downstream cache is reserved until a miss actually reaches it.
         request.chunk = ranges
+        request.hazard_ranges = ranges
+        if self.fills and operation["access"] in ("read", "atomic_add"):
+            from gtsim_region_fills import aligned
+            size = max(self.profile.calibration.line(level) for level in self.levels(request))
+            request.hazard_ranges = ByteRanges(aligned(ranges, size))
         self.pending.append(request)
         self.stats["submitted_bytes"] += byte_count(ranges) * request.repetitions
         self.stats["logical_submitted_bytes"] += operation.get(
@@ -363,7 +374,7 @@ class Hierarchy:
                 continue
             if request.operation["access"] == owner.operation["access"] == "read":
                 continue
-            if overlaps(request.ranges, owner.ranges):
+            if overlaps(request.hazard_ranges, owner.hazard_ranges):
                 return owner
         return None
 
@@ -465,6 +476,11 @@ class Hierarchy:
         rates, latency = self.profile.port(port)
         work = {r: size / rate for r, rate in rates}
         fabric = None
+        policy = self.profile.calibration
+        if port == "KVD" and not write and policy and policy.kvd_read_tail_cycles is not None:
+            latency = policy.kvd_read_tail_cycles
+        if port == "HBM" and not write and policy:
+            work.update(policy.read_limits(request.cta.number, size, self.profile.rate("core_frequency_mhz")))
         if port == "LLC":
             if not write:
                 work["ce:RETURN"] = size / self.profile.rate("local_cache_fabric_read_bytes_per_cycle")
@@ -588,6 +604,17 @@ class Hierarchy:
             return
         size = byte_count(ranges)
         if not levels:
+            policy = self.profile.calibration
+            if policy:
+                from gtsim_region_fills import aligned
+                unit = policy.dram_read_sector_bytes
+                charged = sum(b-a for a,b in aligned(ranges, unit))
+                self.stats["HBM:read_batches"] += 1
+                self.stats["HBM:requested_bytes"] += size
+                self.stats["HBM:estimated_sectors"] += charged // unit
+                if policy.round_dram_reads:
+                    # Service only. Never fill unrequested neighbours over dirty data.
+                    size = charged
             self.service(request, "HBM", size, callback)
             return
         level, rest = levels[0], levels[1:]
@@ -597,13 +624,21 @@ class Hierarchy:
             missing = ByteRanges(self.cache(level, request.cta.cu).probe(request.allocation, chunk))
             self.stats[level + ":miss_bytes"] += byte_count(missing)
             self.stats[level + ":hit_bytes"] += size - byte_count(missing)
+            # Attribute the same effective-byte probe to its source allocation.
+            # Observation only: no additional probe/fill or scheduling changes.
+            prefix = level + ":allocation:" + request.allocation
+            self.stats[prefix + ":miss_bytes"] += byte_count(missing)
+            self.stats[prefix + ":hit_bytes"] += size - byte_count(missing)
 
             def fetched():
                 self.fill_cache(
                     request, level, chunk, False, lambda: self.service(request, level, size, complete)
                 )
 
-            if missing:
+            if missing and self.fills:
+                self.fills.fetch(request, level, rest, missing,
+                                 lambda: self.service(request, level, size, complete))
+            elif missing:
                 self.read(request, rest, missing, fetched)
             else:
                 self.service(request, level, size, complete)
@@ -685,6 +720,7 @@ class Hierarchy:
 
     def drain(self):
         """Kernel memory-drain event, bounded independently of retired CTA state."""
+        require(not self.fills or not self.fills.pending, "drain with outstanding line fills")
         if self.profile.basic and self.writeback_hazards:
             self.writeback_hazards[0]["waiters"].append(self.drain)
             return

@@ -1,0 +1,320 @@
+[
+  {
+    "case": "baseline",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "cta16",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "cta32",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "cta32_head16",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "head16_overlap",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "head16_serial",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "head32_overlap",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "head32_pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "head32_serial",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "pv128",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "pv32",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "pv64",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "q2h32_prefetch",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "q2h32_serial",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "q4h16_prefetch",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "q4h16_serial",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 0
+  },
+  {
+    "case": "q16h64_slots2_pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 30
+  },
+  {
+    "case": "q2h64_prefetch128",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 2
+  },
+  {
+    "case": "q2h64_prefetch256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 2
+  },
+  {
+    "case": "q2h64_prefetch512",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 2
+  },
+  {
+    "case": "q2h64_prefetch64",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 2
+  },
+  {
+    "case": "q2h64_serial128",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 2
+  },
+  {
+    "case": "q4h64_slots2_pv128",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 6
+  },
+  {
+    "case": "q4h64_slots2_pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 6
+  },
+  {
+    "case": "q8h64_slots2_pv128",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 14
+  },
+  {
+    "case": "q8h64_slots2_pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 14
+  },
+  {
+    "case": "q8h64_slots2_pv512",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 14
+  },
+  {
+    "case": "q8h64_slots2_pv64",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 14
+  },
+  {
+    "case": "q8h64_slots2_serial128",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 14
+  },
+  {
+    "case": "k128_s2",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 60
+  },
+  {
+    "case": "k128_s3",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 58
+  },
+  {
+    "case": "k128_s4",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 56
+  },
+  {
+    "case": "k128_s5",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 54
+  },
+  {
+    "case": "k256_s2",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 28
+  },
+  {
+    "case": "k64_s10",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 108
+  },
+  {
+    "case": "k64_s2",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 124
+  },
+  {
+    "case": "k64_s3",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 122
+  },
+  {
+    "case": "k64_s4",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 120
+  },
+  {
+    "case": "k64_s4_pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 120
+  },
+  {
+    "case": "k64_s8",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 112
+  },
+  {
+    "case": "head32",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 120
+  },
+  {
+    "case": "head32_wave_ordered",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  },
+  {
+    "case": "k32_ordered",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 256
+  },
+  {
+    "case": "k32_s8_bulk_kv",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 240
+  },
+  {
+    "case": "k64_ordered",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  },
+  {
+    "case": "kvstrip_h32",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  },
+  {
+    "case": "kvstrip_h32_s8",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  },
+  {
+    "case": "kvstrip_h32_wave",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  },
+  {
+    "case": "kvstrip_h64",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  },
+  {
+    "case": "kvstrip_k32_s4",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 256
+  },
+  {
+    "case": "kvstrip_k32_s8",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 256
+  },
+  {
+    "case": "kvstrip_k64_pv256",
+    "regenerated": true,
+    "output_bytes_verified": true,
+    "sampled_reuse_timing_checks": 128
+  }
+]

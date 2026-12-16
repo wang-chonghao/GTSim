@@ -7,6 +7,7 @@ from math import prod
 from gtsim_tile_export import SCHEMA, COMPILER_COMMIT, PIPELINE_SHA256, ORIGIN, digest
 from gtsim_tilelang import TIR, ELEMENT_BITS, dtype_shape, ALLREDUCE, MMA
 from gtsim_region_model import require
+from gtsim_matrix_pipeline import matrix_schedule
 
 
 class IR(TIR):
@@ -87,6 +88,31 @@ class IR(TIR):
         return self.data(annotation["storage_scope"])
 
 
+def copy_load_widths(ir, ref, definitions):
+    """Follow payload values only. Address indices and select predicates are not copies."""
+    kind, data = ir.kind(ref), ir.data(ref)
+    if kind == "tirx.BufferLoad":
+        ptr = ir.data(data["buffer"])["data"]
+        if ir.scope(ptr) == "global":
+            dtype, lanes = dtype_shape(data["dtype"])
+            return {ELEMENT_BITS[dtype] * lanes}
+        return definitions.get(ptr, set())
+    if kind == "tirx.Var":
+        return definitions.get(ref, set())
+    if kind in ("tirx.Cast", "tirx.Broadcast"):
+        return copy_load_widths(ir, data["value"], definitions)
+    if kind == "tirx.Select":
+        return set().union(*(copy_load_widths(ir, data[key], definitions)
+                             for key in ("true_value", "false_value")))
+    if kind == "tirx.Call":
+        name, args = ir.call(ref)
+        if name == "tirx.if_then_else" and len(args) == 3:
+            return set().union(*(copy_load_widths(ir, arg, definitions) for arg in args[1:]))
+        if name == "tirx.reinterpret" and len(args) == 1:
+            return copy_load_widths(ir, args[0], definitions)
+    return set()
+
+
 def validate(bundle):
     require(bundle.get("schema") == SCHEMA, "unsupported tile bundle schema")
     sealed = {k: v for k, v in bundle.items() if k not in ("bundle_sha256", "export_seconds")}
@@ -95,7 +121,12 @@ def validate(bundle):
         "tile bundle seal mismatch (mixed or edited compilation)",
     )
     provenance = bundle["provenance"]
-    require(provenance["compiler_commit"] == COMPILER_COMMIT, "unreviewed compiler revision")
+    # Offline exports from the second reviewed revision have the same lowering
+    # and pipeline fingerprints. Keep live export pinned to COMPILER_COMMIT.
+    alternate = (provenance["compiler_commit"] == "24f5bee0a0698741f8035f768dce8c32ca0f415d"
+                 and provenance.get("compiler_files", {}).get("tilelang/engine/lower.py")
+                 == "9954e8854ee8ccb1d94a822bcb7657bf3ba401a09b2fb2a352274da5f0f11dd9")
+    require(provenance["compiler_commit"] == COMPILER_COMMIT or alternate, "unreviewed compiler revision")
     require(provenance["target"] == "ppu_15", "tile bundle target mismatch")
     require(provenance.get("origin_protocol") == "compiler-carried-attr-v1", "missing origin protocol")
     require(
@@ -379,6 +410,48 @@ def prepare_semantic(upper, lower):
     return doc
 
 
+def entry_shared_fences(ir, root):
+    """Separate unconditional entry fences from boundaries inside real work.
+
+    A call-name set is insufficient: only a fence before any work can be
+    transferred to the semantic origin entrance. Conditional/interior fences
+    need a finer mapping and must not be silently treated as entry barriers.
+    """
+    prefix, unmapped, started = 0, 0, False
+
+    def walk(ref, unconditional=True):
+        nonlocal prefix, unmapped, started
+        kind, data = ir.kind(ref), ir.data(ref)
+        if kind in ("tirx.SeqStmt", "tirx.AttrStmt"):
+            for child in ir.children(ref):
+                walk(child, unconditional)
+        elif kind in ("tirx.AllocBuffer", "tirx.Bind"):
+            return
+        elif kind == "tirx.Evaluate":
+            value = data["value"]
+            if ir.kind(value) == "ir.IntImm":
+                return
+            if ir.kind(value) == "tirx.Call":
+                name, args = ir.call(value)
+                if name == "tirx.tvm_storage_sync":
+                    scope = ir.scalar(args[0], {})
+                    if scope == "warp":
+                        return
+                    if unconditional and not started and len(args) == 1 and scope in ("shared", "shared.dyn"):
+                        prefix += 1
+                    else:
+                        unmapped += 1
+                    return
+            started = True
+        else:
+            started = True
+            for child in ir.children(ref):
+                walk(child, False)
+
+    walk(root)
+    return dict(entry=prefix, unmapped=unmapped)
+
+
 def implementation_summary(ir, associations):
     """Physical allocation and intrinsic evidence, never operation timing nodes."""
     launch = {k: ir.scalar(v, {}) for k, v in ir.mapping(ir.attrs["thread_extent"]).items()}
@@ -412,14 +485,49 @@ def implementation_summary(ir, associations):
             offset += step
         return ptr, offset
 
+    # Lowering may insert a commit, wait or CTA sync as a sibling *after*
+    # the tagged statement. Looking only inside the origin loses that edge.
+    trailing = {}
+    for seq in ir.statements(ir.body):
+        if ir.kind(seq) != "tirx.SeqStmt":
+            continue
+        anchor = None
+        for stmt in ir.children(seq):
+            if ir.origin(stmt):
+                anchor = stmt
+                continue
+            if anchor is not None and ir.kind(stmt) == "tirx.Evaluate":
+                value = ir.data(stmt)["value"]
+                if ir.kind(value) == "tirx.Call":
+                    name, args = ir.call(value)
+                    if name in ("tirx.ptx_commit_group", "tirx.ptx_wait_group") or (
+                        name == "tirx.tvm_storage_sync" and ir.scalar(args[0], {}) in ("shared", "shared.dyn")
+                    ):
+                        trailing.setdefault(anchor, []).append((name, tuple(ir.scalar(a, {}) for a in args)))
+                        continue
+            anchor = None
     operations = {}
     for identity, refs in associations.items():
         calls, matrix_types = set(), set()
         local_accesses = []
         patterns = []
+        copy_kinds, widths = set(), set()
         for ref in refs:
             stages = []
+            definitions = {}
             for stmt in ir.statements(ir.data(ref)["body"]):
+                if ir.kind(stmt) == "tirx.Bind":
+                    bind = ir.data(stmt)
+                    definitions[bind["var"]] = copy_load_widths(ir, bind["value"], definitions)
+                if ir.kind(stmt) == "tirx.BufferStore":
+                    store = ir.data(stmt)
+                    dst = ir.data(store["buffer"])["data"]
+                    payload = copy_load_widths(ir, store["value"], definitions)
+                    if ir.scope(dst) == "local":
+                        definitions[dst] = payload
+                    elif ir.scope(dst).startswith("shared") and payload:
+                        copy_kinds.add("sync")
+                        widths.update(payload)
                 for expr in ir.expressions(stmt):
                     if ir.kind(expr) in ("tirx.BufferLoad", "tirx.BufferStore"):
                         buffer = ir.data(ir.data(expr)["buffer"])
@@ -427,6 +535,12 @@ def implementation_summary(ir, associations):
                     if ir.kind(expr) != "tirx.Call":
                         continue
                     name, args = ir.call(expr)
+                    if name == "tl.ppu_aiu_load":
+                        copy_kinds.add("aiu")
+                    if name in ("tl.ptx_cp_async", "tirx.ptx_cp_async"):
+                        copy_kinds.add("async")
+                        if len(args) >= 3 and ir.kind(args[2]) == "ir.IntImm":
+                            widths.add(ir.scalar(args[2], {}) * 8)
                     if name == "tirx.ptx_mma":
                         encoding = [ir.scalar(a, {}) for a in args[:6]]
                         shape, layout_a, layout_b, type_a, type_b, accumulator = encoding
@@ -481,12 +595,36 @@ def implementation_summary(ir, associations):
         reduction = None
         if patterns and patterns[0]:
             reduction = patterns[0][0] if len(patterns[0]) == 1 else dict(stages=patterns[0])
+        matrix_pipeline, matrix_boundary = None, None
+        if matrix_types:
+            try:
+                schedules = [matrix_schedule(ir, ir.data(ref)["body"], threads) for ref in refs]
+                require(schedules and all(s == schedules[0] for s in schedules),
+                        "different cloned matrix schedules")
+                matrix_pipeline = schedules[0]
+            except ValueError as error:
+                matrix_boundary = str(error)
+        fences = [entry_shared_fences(ir, ir.data(ref)["body"]) for ref in refs]
+        # Clones can have different entry synchronization after peeling. Join
+        # at entry conservatively if any clone requires it; never manufacture
+        # completion of pending async copies. Preserve the variation in evidence.
+        fence_summary = dict(entry=max((f['entry'] for f in fences), default=0),
+                             unmapped=max((f['unmapped'] for f in fences), default=0),
+                             conservative_clones=any(f != fences[0] for f in fences))
+        controls = [trailing.get(ref, []) for ref in refs]
+        require(all(c == controls[0] for c in controls), f"{identity}: differing trailing controls on lower clones")
         operations[identity] = dict(
+            trailing_controls=controls[0] if controls else [],
+            shared_fences=fence_summary,
             device_nodes=refs,
+            copy_kinds=sorted(copy_kinds),
+            vector_bits=sorted(widths),
             calls=sorted(calls),
             aiu="tl.ppu_aiu_load" in calls,
             other_async=bool(calls & {"tl.ptx_cp_async", "tirx.ptx_cp_async"}),
             matrix_types=sorted(matrix_types),
+            matrix_pipeline=matrix_pipeline,
+            matrix_boundary=matrix_boundary,
             reduction=reduction,
             local_arithmetic=bool(local_accesses)
             and all(local_accesses)

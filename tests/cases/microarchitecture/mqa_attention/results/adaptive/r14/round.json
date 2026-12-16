@@ -1,0 +1,70 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r10\\reduce_lanes_8",
+  "factor": "bv",
+  "hypothesis": "Retest P reuse versus output-register residency after reducing softmax cost.",
+  "control_us": 42.509246561948075,
+  "candidates": [
+    {
+      "case": "bv_64",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r14\\bv_64",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "64",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 43.83199087881694,
+      "residency": 3,
+      "cube_busy": 0.23592326029369254
+    },
+    {
+      "case": "bv_256",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r14\\bv_256",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "256",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 52.79711608110537,
+      "residency": 1,
+      "cube_busy": 0.19586270919435006
+    }
+  ]
+}

@@ -9,13 +9,14 @@ every leaf before reporting coverage.
 from collections import OrderedDict, defaultdict
 from itertools import product
 from math import prod
+import os
 
 from gtsim_region_model import Program, require, fields, integer
 from gtsim_region_memory import union
 from gtsim_templates import coordinates
 
 
-def family_document(source, inputs, kernel, profile, reason):
+def family_document(source, inputs, kernel, profile, reason, *, evidence=None):
     from gtsim_tilelang import TIR
 
     bundled = source.get("schema") == "gtsim.tile.bundle.v1"
@@ -36,6 +37,7 @@ def family_document(source, inputs, kernel, profile, reason):
         grid=[ir.launch.get("blockIdx." + a, 1) for a in "xyz"],
         swizzle=ir.swizzle or 0,
         source=source,
+        **({"copy_evidence": evidence} if evidence else {}),
         inputs=inputs,
         kernel=kernel,
         provenance="direct semantic tile bundle family; no device graph fallback"
@@ -67,6 +69,7 @@ class ProgramFamily:
                 "grid",
                 "swizzle",
                 "source",
+                "copy_evidence",
                 "inputs",
                 "kernel",
                 "provenance",
@@ -88,21 +91,53 @@ class ProgramFamily:
         self.accounting = None
         self.compilations = 0
         self.bundle_compiler = None
+        self.disk_cache = None
+        cache_dir = os.environ.get("GTSIM_REGION_CACHE_DIR")
+        if cache_dir:
+            from gtsim_region_disk_cache import RegionDiskCache
+
+            self.disk_cache = RegionDiskCache(cache_dir, document, profile)
 
     def compile_leaf(self, bounds):
-        from gtsim_region_tir import compile_specialized, SpecializationRequired
+        from gtsim_region_tir import SpecializationRequired
 
         key = tuple(bounds)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
+        cached = self.disk_cache.read(bounds) if self.disk_cache else None
+        if cached is not None and "axes" in cached:
+            raise SpecializationRequired(cached["reason"], axes=cached["axes"])
+        if cached is None:
+            try:
+                raw = self.extract_leaf(bounds)
+            except SpecializationRequired as error:
+                if self.disk_cache:
+                    self.disk_cache.write(bounds, dict(axes=sorted(error.axes), reason=str(error)))
+                raise
+        else:
+            raw = cached["document"]
+        result = Program(raw, self.profile)
+        if cached is None:
+            self.compilations += 1
+            if self.disk_cache:
+                self.disk_cache.write(bounds, dict(document=raw))
+        self.cache[key] = result
+        if len(self.cache) > self.CACHE_SIZE:
+            self.cache.popitem(last=False)
+        return result
+
+    def extract_leaf(self, bounds):
+        from gtsim_region_tir import compile_specialized, SpecializationRequired
+
         source = self.document
         if source["source"].get("schema") == "gtsim.tile.bundle.v1":
             from gtsim_region_tile import BundleCompiler
 
             if self.bundle_compiler is None:
                 self.bundle_compiler = BundleCompiler(
-                    source["source"], self.profile, source["inputs"], source["kernel"]
+                    source["source"], self.profile, source["inputs"], source["kernel"],
+                    evidence=source.get("copy_evidence"),
                 )
             compile_domain = self.bundle_compiler.compile
         else:
@@ -119,12 +154,7 @@ class ProgramFamily:
             if any(a < 3 and bounds[a][1] - bounds[a][0] > 1 for a in error.axes):
                 raise
             raw = compile_domain(domain, True)
-        result = Program(raw, self.profile)
-        self.compilations += 1
-        self.cache[key] = result
-        if len(self.cache) > self.CACHE_SIZE:
-            self.cache.popitem(last=False)
-        return result
+        return raw
 
     def resolve(self, point, node=None, bounds=None):
         from gtsim_region_tir import SpecializationRequired
@@ -182,7 +212,23 @@ class ProgramFamily:
             0,
             0,
         )
+        copies = []
+        uncovered = set()
+        refined = {}
+        metadata = None
         for program, bounds in self.leaves():
+            calibration = program.document.get("analysis", {}).get("copy_calibration")
+            if calibration:
+                if metadata is None:
+                    metadata = calibration
+                require(metadata["cache_key"] == calibration["cache_key"], "mixed family copy evidence")
+                copies.extend(calibration["origins"].values())
+            analysis = program.document.get("analysis", {})
+            uncovered.update(analysis.get("sdk_uncovered_transfers", ()))
+            for origin, info in analysis.get("sdk_refinements", {}).items():
+                combined = refined.setdefault(origin, dict(info, sites=0, covered_bytes=0))
+                combined["sites"] += info["sites"]
+                combined["covered_bytes"] += info.get("covered_bytes", 0)
             item = program.summary()
             variants += 1
             for key in ("ctas", "regions", "templates", "operation_templates"):
@@ -226,9 +272,16 @@ class ProgramFamily:
             dependency_calibrations={
                 k: v
                 for k, v in self.profile.values.items()
-                if not self.profile.basic and k.startswith("dependency.")
+                if (not self.profile.basic or (self.profile.calibration and self.profile.calibration.dependency_latency)) and k.startswith("dependency.")
             },
         )
+        if refined:
+            self.document["analysis"]["sdk_refinements"] = refined
+        if uncovered:
+            self.document["analysis"]["sdk_uncovered_transfers"] = sorted(uncovered)
+        if metadata:
+            from gtsim_copy_waits import summarize
+            self.document["analysis"]["copy_calibration"] = summarize(metadata, copies)
         self.document["analysis"].update(
             validated_variants=variants, validated_ctas=self.ctas, template_cache_limit=self.CACHE_SIZE
         )

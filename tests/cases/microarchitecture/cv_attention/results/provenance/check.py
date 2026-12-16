@@ -1,0 +1,86 @@
+"""Numeric reconstruction plus global address proof for frozen DSL candidates."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+from run import audit, TOKENS, HEADS, DIM, WINDOW
+
+
+def reduction(x, maximum=False):
+    # Each lane owns four contiguous columns. Match the documented local+XOR tree.
+    a=x.reshape(x.shape[0],32,4)
+    v=a[:,:,0].copy()
+    for j in range(1,4):
+        v=np.maximum(v,a[:,:,j]) if maximum else v+a[:,:,j]
+    for shift in (1,2,4,8,16):
+        w=v[:,np.arange(32)^shift]
+        v=np.maximum(v,w) if maximum else v+w
+    return v[:,0:1]
+
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('roots',nargs='+',type=Path);p.add_argument('--output',type=Path,required=True)
+    args=p.parse_args(); rng=np.random.default_rng(704)
+    q=(rng.standard_normal((TOKENS,HEADS,DIM))*.2).astype(np.float16)
+    kv=(rng.standard_normal((TOKENS+WINDOW-1,DIM))*.2).astype(np.float16)
+    tokens=[0,127,255]; refs={}
+    # Float64 independent reference; probability cast at the same semantic location.
+    for t in tokens:
+        s=q[t].astype(np.float64) @ kv[t:t+WINDOW].astype(np.float64).T / np.sqrt(DIM)
+        e=np.exp(s-s.max(axis=1,keepdims=True))
+        prob=(e/e.sum(axis=1,keepdims=True)).astype(np.float16)
+        refs[t]=prob.astype(np.float64) @ kv[t:t+WINDOW].astype(np.float64)
+    rows=[]
+    for root in args.roots:
+        for path in sorted(root.glob('*/attention.region.json')):
+            if not (path.parent/'result.json').exists():continue
+            d=json.loads(path.read_text()); proof=audit(d)
+            meta=json.loads((path.parent/'result.json').read_text())
+            h=meta['heads']; chunk=meta['chunk']; cols=meta['columns']
+            group=meta.get('queries',1)
+            ops=d['templates'][0]['operations']; memory={o['id']:o for o in ops if o['kind']=='memory'}
+            max_abs=0.; compared=0
+            for t in tokens:
+                actual=np.full((HEADS,DIM),np.nan,dtype=np.float32)
+                prefix=f't{t%group}_' if group>1 else ''
+                grid_y=t//group
+                for x in range(HEADS//h):
+                    def load(name,buf):
+                        o=memory[prefix+name]; off=o['shift'][0]*x+o['shift'][1]*grid_y
+                        return np.concatenate([buf.ravel()[(lo+off)//2:(hi+off)//2] for lo,hi in o['ranges']])
+                    a=load('load_q',q).reshape(h,DIM).astype(np.float32)
+                    if group==1:
+                        b=load('load_kv',kv).reshape(WINDOW,DIM).astype(np.float32)
+                    else:
+                        # Reconstruct retained TSM KV union from the actual initial+incremental reads.
+                        pieces=[]
+                        for j in range(t%group+1):
+                            o=memory[f't{j}_load_kv'];off=o['shift'][1]*grid_y
+                            pieces.extend(kv.ravel()[(lo+off)//2:(hi+off)//2] for lo,hi in o['ranges'])
+                        resident=np.concatenate(pieces).reshape(-1,DIM)
+                        b=resident[t%group:t%group+WINDOW].astype(np.float32)
+                    for first in range(0,h,chunk):
+                        score=(a[first:first+chunk] @ b.T)*np.float32(1/np.sqrt(DIM))
+                        maximum=reduction(score,True)
+                        exp=np.exp(score-maximum)
+                        inv=np.float32(1)/reduction(exp)
+                        prob=(exp*inv).astype(np.float16).astype(np.float32)
+                        for col in range(0,DIM,cols):
+                            out=prob @ b[:,col:col+cols]
+                            o=memory[prefix+f'h{first}_v{col}_store']; off=o['shift'][0]*x+o['shift'][1]*grid_y-t*HEADS*DIM*4
+                            for r,(lo,hi) in enumerate(o['ranges']):
+                                actual.ravel()[(lo+off)//4:(hi+off)//4]=out[r]
+                assert np.isfinite(actual).all()
+                max_abs=max(max_abs,float(np.max(np.abs(actual-refs[t]))))
+                assert np.allclose(actual,refs[t],rtol=1e-3,atol=1e-4),(path,max_abs)
+                compared+=actual.size
+            rows.append(dict(case=path.parent.name,dsl_sha256=hashlib.sha256(path.read_text().encode()).hexdigest(),
+                file_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                **proof,numeric_tokens=tokens,compared_elements=compared,max_abs=max_abs,passed=True))
+    args.output.write_text(json.dumps(dict(seed=704,input_sha256=hashlib.sha256(q.tobytes()+kv.tobytes()).hexdigest(),
+        rtol=1e-3,atol=1e-4,scope='All global addresses; numeric reconstruction at first/middle/last token, all heads. Not hardware execution or ISA layout proof.',
+        cases=rows),indent=2))
+    print('passed',len(rows),'candidates; max abs',max(r['max_abs'] for r in rows))
+
+if __name__=='__main__':main()

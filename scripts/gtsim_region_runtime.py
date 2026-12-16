@@ -1,16 +1,16 @@
 """Event-driven fluid regions with parameterized dependency-ready loop domains.
 
 Resource work is measured in exclusive service cycles at the profile's rate.
-Jobs receive max-min fair fractions of their isolated speed, constrained by every
-physical resource they use. Latency timers hold no bandwidth or compute budget.
+Compute backends admit one service task per CU. Active jobs share bandwidth.
+Final result latency timers hold no bandwidth or compute budget.
 """
 
 from dataclasses import dataclass, field
-from collections import defaultdict
+from collections import defaultdict, deque
 import heapq
 import math
 
-from gtsim_region_model import require
+from gtsim_region_model import COMPUTE_BACKENDS, require
 
 
 def fair_rates(demands):
@@ -87,11 +87,29 @@ class RegionState:
     spec: dict
     started: bool = False
     done: bool = False
-    started_ops: set = field(default_factory=set)
-    done_ops: set = field(default_factory=set)
+    pending: list = None
+    ready_ops: list = None
+    remaining_ops: int = 0
     bulk_started: bool = False
     phase: int = 0  # Stable identity for background work after the CTA advances.
     operations_dirty: bool = True
+    remaining_compute_stages: int = 0
+    chain_steps: int = 0
+
+    def reset_operations(self, template):
+        counts, _, roots = template.graph
+        self.pending = list(counts)
+        self.remaining_ops = len(counts)
+        self.ready_ops = list(roots)
+        self.operations_dirty = True
+
+    def completed(self, index, successors):
+        self.remaining_ops -= 1
+        for child in successors[index]:
+            self.pending[child] -= 1
+            if not self.pending[child]:
+                self.ready_ops.append(child)
+        self.operations_dirty = not self.remaining_ops or bool(self.ready_ops)
 
 
 class CTA:
@@ -106,11 +124,16 @@ class CTA:
         self.frontier = None
 
     def refresh_frontier(self, phase):
-        from gtsim_region_frontier import Frontier
+        from gtsim_region_frontier import Frontier, SingleIterationFrontier
 
         changed = self.frontier is None
         if changed:
-            self.frontier = Frontier(phase, self.program.lanes)
+            if phase["iterations"] == 1 and self.program.lanes == 1:
+                if self.phase not in self.program.single_iteration_plans:
+                    self.program.single_iteration_plans[self.phase] = SingleIterationFrontier.topology(phase["regions"])
+                self.frontier = SingleIterationFrontier(self.program.single_iteration_plans[self.phase])
+            else:
+                self.frontier = Frontier(phase, self.program.lanes)
         for key, state in list(self.states.items()):
             if state.done:
                 self.frontier.finish(state)
@@ -130,7 +153,7 @@ class CTA:
         while self.phase < len(self.program.phases):
             phase = self.program.phases[self.phase]
             count, window = phase["iterations"], phase["window"]
-            if phase.get("window_kind", "semantic") == "software":
+            if phase.get("window_kind", "semantic") == "software" or (count == 1 and self.program.lanes == 1):
                 changed |= self.refresh_frontier(phase)
                 if self.frontier.completed < self.frontier.total:
                     return changed
@@ -219,6 +242,7 @@ class Simulator:
         event_strategy="components",
         cache_factory=None,
         admission_strategy="indexed",
+        cta_placement=None,
     ):
         from gtsim_region_events import ServiceEvents
 
@@ -239,8 +263,20 @@ class Simulator:
         self.next_cu = 0
         self.ctas = {}
         self.cu_counts = [0] * program.profile.count("cu_count")
+        self.placement_queues = None
+        self.admitted_placement = {} if cta_placement is not None else None
+        if cta_placement is not None:
+            require(len(cta_placement) == program.ctas, "fixed placement requires one CU per CTA")
+            require(all(type(cu) is int and 0 <= cu < len(self.cu_counts) for cu in cta_placement),
+                    "fixed placement contains invalid CU")
+            self.placement_queues = [deque() for _ in self.cu_counts]
+            for number, cu in enumerate(cta_placement):
+                self.placement_queues[cu].append(number)
         self.cu_budgets = [defaultdict(int) for _ in self.cu_counts]
         self.jobs = {}
+        self.compute_waiters = [deque() for _ in self.cu_counts]
+        self.compute_owners = {}
+        self.compute_active = set()
         self.timers = []
         self.service = defaultdict(float)
         self.completed_regions = 0
@@ -290,10 +326,35 @@ class Simulator:
             result[resource] = amount
         return result
 
+    def start_job(self, key, job):
+        self.jobs[key] = job
+        if self.service_events:
+            self.service_events.add(key)
+
+    def try_start_compute(self, key, job, units, state):
+        if any(unit in self.compute_active or
+               (unit in self.compute_owners and self.compute_owners[unit] is not state)
+               for unit in units):
+            return False
+        self.compute_active.update(units)
+        if state.remaining_compute_stages:
+            for unit in units:
+                self.compute_owners[unit] = state
+        self.start_job(key, job)
+        return True
+
+    def admit_compute(self, cu):
+        queue = self.compute_waiters[cu]
+        for _ in range(len(queue)):
+            entry = queue.popleft()
+            if not self.try_start_compute(*entry):
+                queue.append(entry)
+
     def job(self, cta, state, work, tail, stage, callback, dynamic=False, fabric=None):
         self.sequence += 1
         key = self.sequence
         identity = dict(self.identity(cta, state), stage=stage)
+        units = tuple(f"cu{cta.cu}:{r[3:]}" for r in work if r in COMPUTE_BACKENDS and work[r])
         work = self.bind(work, cta.cu, key)
         if dynamic:
             for resource, amount in work.items():
@@ -301,20 +362,31 @@ class Simulator:
         self.emit("service_ready", identity, work_cycles=work)
 
         def service_complete():
+            if units:
+                self.compute_active.difference_update(units)
+                if state.remaining_compute_stages:
+                    state.remaining_compute_stages -= 1
+                    if not state.remaining_compute_stages:
+                        for unit in units:
+                            del self.compute_owners[unit]
+                self.admit_compute(cta.cu)
             self.emit("service_complete", identity, result_delay=tail)
             self.timer(tail, callback)
 
         duration = max(work.values(), default=0)
         if duration:
-            self.jobs[key] = Job(
+            job = Job(
                 duration,
                 {r: w / duration for r, w in work.items()},
                 service_complete,
                 identity,
                 (fabric[0], fabric[1] / duration) if fabric else None,
             )
-            if self.service_events:
-                self.service_events.add(key)
+            if units:
+                if not self.try_start_compute(key, job, units, state):
+                    self.compute_waiters[cta.cu].append((key, job, units, state))
+            else:
+                self.start_job(key, job)
         else:
             service_complete()
 
@@ -335,36 +407,66 @@ class Simulator:
             if not cta.ready(state):
                 return False
             state.started = True
+            state.reset_operations(template)
+            state.remaining_compute_stages = template.serial_compute_stages
+            # A result timer is not a reservation. In particular competing
+            # CTAs can execute while a short recurrence waits for its data.
+            if self.program.profile.calibration and any(op.tail and COMPUTE_BACKENDS.intersection(op.service)
+                                                        for op in template.operations):
+                state.remaining_compute_stages = 0
+            phase = cta.program.phases[state.phase]
+            if ((phase["id"], state.spec["id"]) in cta.program.folded_chains
+                    and (self.program.profile.calibration or self.program.ctas > 1 or cta.program.lanes > 1 or len(phase["regions"]) > 1)):
+                # Folding is a graph-size optimization. Preserve the original
+                # scheduling opportunities if another task can contend for the FU.
+                state.chain_steps = template.chunks
+                state.remaining_compute_stages = 0
             self.emit("ready", self.identity(cta, state), depends=state.spec["depends"])
             changed = True
-        # Once started, only this region's own operation completions can
-        # unlock another operation. Other work in the CTA cannot change it.
+        # All callbacks at one timestamp settle before dispatch. Original DSL
+        # order breaks ties, including joins released by different producers.
         state.operations_dirty = False
-        for op in template.operations:
-            if op.name not in state.started_ops and set(op.depends) <= state.done_ops:
-                state.started_ops.add(op.name)
+        _, successors, _ = template.graph
+        ready, state.ready_ops = state.ready_ops, []
+        if len(ready) > 1:
+            ready.sort()
+        for index in ready:
+            op = template.operations[index]
+            if self.trace:
                 self.emit("operation_ready", self.identity(cta, state), operation=op.name)
 
-                def callback(name=op.name, state=state, cta=cta):
-                    state.done_ops.add(name)
-                    state.operations_dirty = True
+            def callback(i=index, name=op.name):
+                state.completed(i, successors)
+                if self.trace:
                     self.emit("operation_complete", self.identity(cta, state), operation=name)
+                if state.operations_dirty:
                     self.dirty_ctas.add(cta.number)
 
-                if op.memory:
-                    self.memory.submit(cta, state, op.memory, callback)
+            if op.memory:
+                self.memory.submit(cta, state, op.memory, callback)
+            else:
+                self.job(cta, state, op.service, op.tail, "first:" + op.name, callback)
+            changed = True
+        if not state.remaining_ops and not state.bulk_started:
+            if state.chain_steps:
+                state.chain_steps -= 1
+                if not state.chain_steps:
+                    self.finish_region(cta, state)
                 else:
-                    self.job(cta, state, op.service, op.tail, "first:" + op.name, callback)
-                changed = True
-        if len(state.done_ops) == len(template.operations) and not state.bulk_started:
+                    state.reset_operations(template)
+                    self.dirty_ctas.add(cta.number)
+                return True
             state.bulk_started = True
+            def finish_pipeline():
+                self.job(cta, state, template.drain_service or {}, template.drain,
+                         "drain", lambda: self.finish_region(cta, state))
             self.job(
                 cta,
                 state,
                 template.bulk,
-                template.drain,
+                0 if template.drain_service else template.drain,
                 "steady",
-                lambda cta=cta, state=state: self.finish_region(cta, state),
+                finish_pipeline if template.drain_service else lambda cta=cta, state=state: self.finish_region(cta, state),
             )
             changed = True
         return changed
@@ -373,36 +475,30 @@ class Simulator:
         changed = False
         count = len(self.cu_counts)
         while self.next_cta < self.program.ctas:
-            program = self.program.program_for(self.next_cta)
-            charge = dict(
-                warps=program.cta["warps"],
-                registers=program.register_budget["charged_bytes"],
-                tsm=program.cta["tsm_bytes"],
-            )
-            capacity = dict(
-                registers=self.program.profile.count("register_bytes_per_cu"),
-                tsm=self.program.profile.count("shared_bytes_per_cu"),
-            )
-            if self.program.profile.basic:
-                charge.pop("warps")
+            if self.placement_queues is None:
+                pending = [(self.next_cta, (self.next_cu + offset) % count) for offset in range(count)]
             else:
-                capacity["warps"] = self.program.profile.count("warp_slots_per_cu")
-            candidates = ((self.next_cu + offset) % count for offset in range(count))
-            chosen = next(
-                (
-                    cu
-                    for cu in candidates
-                    if (
-                        self.program.profile.basic
-                        or self.cu_counts[cu] < self.program.profile.count("max_blocks_per_cu")
-                    )
-                    and all(self.cu_budgets[cu][k] + n <= capacity[k] for k, n in charge.items())
-                ),
-                None,
-            )
-            if chosen is None:
+                # Each CU has its own FIFO: a full CU must not block another CU's queue.
+                pending = sorted((queue[0], cu) for cu, queue in enumerate(self.placement_queues) if queue)
+            selected = None
+            for number, cu in pending:
+                candidate = self.program.program_for(number)
+                charge = dict(registers=candidate.register_budget["charged_bytes"], tsm=candidate.cta["tsm_bytes"])
+                capacity = dict(registers=self.program.profile.count("register_bytes_per_cu"),
+                                tsm=self.program.profile.count("shared_bytes_per_cu"))
+                if not self.program.profile.basic:
+                    charge["warps"] = candidate.cta["warps"]
+                    capacity["warps"] = self.program.profile.count("warp_slots_per_cu")
+                if ((self.program.profile.basic or self.cu_counts[cu] < self.program.profile.count("max_blocks_per_cu"))
+                        and all(self.cu_budgets[cu][key] + amount <= capacity[key] for key, amount in charge.items())):
+                    selected = number, cu, candidate, charge
+                    break
+            if selected is None:
                 break
-            cta = CTA(self.next_cta, chosen, program)
+            number, chosen, program, charge = selected
+            cta = CTA(number, chosen, program)
+            if self.admitted_placement is not None:
+                self.admitted_placement[number] = chosen
             cta.charge = charge
             for key, amount in charge.items():
                 self.cu_budgets[chosen][key] += amount
@@ -410,6 +506,8 @@ class Simulator:
             self.dirty_ctas.add(cta.number)
             self.cu_counts[chosen] += 1
             self.next_cta += 1
+            if self.placement_queues is not None:
+                self.placement_queues[chosen].popleft()
             self.next_cu = (chosen + 1) % count
             self.emit("cta_admit", dict(cta=cta.number, cu=chosen))
             changed = True
@@ -525,15 +623,15 @@ class Simulator:
         require(self.completed_regions == expected["regions"], "region completion count mismatch")
         # Independent accounting catches dropped/duplicated service in the scheduler.
         actual = defaultdict(float)
-        for resource, value in self.service.items():
+        def service_key(resource):
             scope, name = resource.split(":", 1)
-            scope = "device" if scope == "device" else "cu" if scope.startswith("cu") else "ce"
-            actual[f"{scope}:{name}"] += value
+            return f"{scope.rstrip('0123456789')}:{name}"
+
+        for resource, value in self.service.items():
+            actual[service_key(resource)] += value
         requested = defaultdict(float, expected["physical_service_cycles"])
         for resource, value in self.dynamic_service.items():
-            scope, name = resource.split(":", 1)
-            scope = "device" if scope == "device" else "cu" if scope.startswith("cu") else "ce"
-            requested[f"{scope}:{name}"] += value
+            requested[service_key(resource)] += value
         # Compare full positive totals. Subtracting two large dynamic totals
         # before comparing a zero static budget magnifies rounding cancellation.
         for resource in actual.keys() | requested.keys():
@@ -548,6 +646,7 @@ class Simulator:
             )
         return dict(
             model=self.model,
+            compute_scheduling="exclusive-per-cu",
             cycles=self.time,
             compute_cycles=self.compute_end,
             drain_cycles=self.time - self.compute_end,

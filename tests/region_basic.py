@@ -74,9 +74,10 @@ class BasicTests(unittest.TestCase):
         self.assertEqual(run(compute([a,b]))["cycles"],2)
 
     def test_transport_formula_latency_does_not_hold_bandwidth(self):
-        for port, rate, key in (("TSM",128,"shared_latency_cycles"), ("L2",1024,"local_cache_latency_cycles")):
+        for port, rate, key, rate_key in (("TSM",128,"shared_latency_cycles","shared_bytes_per_cycle"),
+                                          ("L2",1024,"local_cache_latency_cycles","local_cache_bytes_per_cycle")):
             for latency in (0,7,500):
-                hw = hardware(**{key:latency})
+                hw = hardware(**{key:latency, rate_key:rate})
                 whole = dict(id="copy",kind="port",port=port,bytes=2048)
                 self.assertEqual(run(compute([whole]),hw)["cycles"],2048/rate+latency)
                 parts = [dict(whole,id=str(i),bytes=256) for i in range(8)]

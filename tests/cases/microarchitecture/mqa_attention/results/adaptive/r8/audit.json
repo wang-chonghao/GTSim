@@ -1,0 +1,62 @@
+{
+  "seed": 704,
+  "input_sha256": "61b649158df0dfe2d9a9455015a1ce378b999444e4d956c441fbe9a604b323ea",
+  "rtol": 0.001,
+  "atol": 0.0001,
+  "full_numeric": false,
+  "scope": "DSL numeric reconstruction and symbolic lifetime proof, not device execution",
+  "cases": [
+    {
+      "case": "bk_16",
+      "dsl_sha256": "28be9a208bad6947c15a47b6efbd16447791bd0a95f61d6f89d0faa6fbddb430",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 280,
+      "passed": true
+    },
+    {
+      "case": "bk_64",
+      "dsl_sha256": "06cc410b1dd14eecc942255e64bdd0619bde026db43e4d09d5a5b9205436e4e8",
+      "cube_flops": 4294967296,
+      "output_bytes": 33554432,
+      "requested_read_bytes": {
+        "Q": 16777216,
+        "K": 16777216,
+        "V": 16777216
+      },
+      "unique_output_coverage": true,
+      "q_ring_protected": true,
+      "qp_overlay_protected": true,
+      "kv_overlay_protected": true,
+      "output_register_ring_protected": true,
+      "k_accumulation_ordered": true,
+      "numeric_ctas": [
+        0,
+        64,
+        127
+      ],
+      "compared_elements": 196608,
+      "max_abs": 4.228146281093359e-06,
+      "timing_events": 88,
+      "passed": true
+    }
+  ]
+}

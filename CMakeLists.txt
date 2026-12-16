@@ -72,6 +72,12 @@ if(BUILD_TESTING)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_basic.py $<TARGET_FILE:gtsim_region_cache>)
     add_test(NAME tile_region_model
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_model.py)
+    add_test(NAME tile_region_fixed_placement
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_fixed_placement.py)
+    add_test(NAME tile_region_l2_bypass
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_l2_bypass.py $<TARGET_FILE:gtsim_region_cache>)
+    add_test(NAME ce_l2_gemm_geometry
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cases/microarchitecture/ce_l2_gemm/check.py)
     add_test(NAME tile_region_aggregate
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_aggregate.py)
     add_test(NAME tile_region_samples
@@ -84,6 +90,10 @@ if(BUILD_TESTING)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_tir.py $<TARGET_FILE:gtsim_ir> $<TARGET_FILE:gtsim_region_cache>)
     add_test(NAME tile_region_coverage
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_coverage.py)
+    foreach(extra IN ITEMS overview calibrated sdk_review copy_waits copy_completion matrix_pipeline accumulator_overwrite)
+      add_test(NAME tile_region_${extra}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_${extra}.py)
+    endforeach()
     add_test(NAME tile_region_bundle
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/region_bundle.py)
     add_test(NAME tile_region_bundle_coverage
@@ -143,14 +153,20 @@ install(TARGETS gtsim_core gtsim_gemm gtsim_fa3 gtsim_ir
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY configs/ DESTINATION ${CMAKE_INSTALL_DATADIR}/gtsim/configs
-  FILES_MATCHING PATTERN "device.cfg")
+  FILES_MATCHING PATTERN "device.cfg" PATTERN "compiler-evidence/*.json" PATTERN "compiler-evidence/*.s.gz")
 install(DIRECTORY include/ DESTINATION include/gtsim)
 install(PROGRAMS scripts/gtsim_tilelang.py scripts/gtsim_launches.py scripts/gtsim_replay.py scripts/gtsim_region.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_ranges.py scripts/gtsim_scalar.py scripts/gtsim_cache.py scripts/gtsim_perf.py scripts/gtsim_templates.py scripts/gtsim_region_model.py scripts/gtsim_region_runtime.py scripts/gtsim_region_memory.py scripts/gtsim_region_tir.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_region_events.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_region_frontier.py DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES scripts/gtsim_region_parameters.py DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES scripts/gtsim_region_tile.py scripts/gtsim_tile_bundle.py DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES scripts/gtsim_region_parameters.py scripts/gtsim_region_schema.py
+  scripts/gtsim_region_profile.py scripts/gtsim_region_cost.py scripts/gtsim_region_calibration.py
+  scripts/gtsim_region_overview.py scripts/gtsim_region_fills.py scripts/gtsim_sdk_refine.py
+  scripts/gtsim_sdk_pairs.py scripts/gtsim_sdk_fragments.py scripts/gtsim_sdk_review.py
+  scripts/gtsim_sdk_ledger.py
+  scripts/gtsim_calibration_evidence.py DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES scripts/gtsim_region_tile.py scripts/gtsim_tile_bundle.py scripts/gtsim_copy_waits.py
+  scripts/gtsim_accumulator_overwrite.py scripts/gtsim_matrix_pipeline.py scripts/gtsim_region_disk_cache.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS scripts/gtsim_tile_export.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_region_pipeline.py scripts/gtsim_region_family.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS scripts/gtsim_region_audit.py DESTINATION ${CMAKE_INSTALL_BINDIR})

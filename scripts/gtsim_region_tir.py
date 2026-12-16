@@ -140,6 +140,7 @@ class Extractor:
         self.in_parameter_loop = False
         self.temporary_bytes = {}
         self.integer_values = {}
+        self.index_view_specs = {}
         self.address_reads = set()
         self.active_controls = set()
         self.stream_candidates = {}
@@ -231,8 +232,7 @@ class Extractor:
                 if isinstance(result, SpecializationRequired):
                     raise result
                 require(isinstance(result, Address), "undefined local integer control value")
-                view, _, _ = self.buffer_access(d, [env])
-                self.address_reads.add(view)
+                self.address_reads.add(self.index_view(ref, d, env, ptr, index))
         elif k in COMPARE or k in ("tirx.And", "tirx.Or", "tirx.Not", "tirx.Min", "tirx.Max"):
             a = self.scalar(d["a"], env)
             if a.shift == ZERO and ((k == "tirx.And" and not a.base) or (k == "tirx.Or" and a.base)):
@@ -377,6 +377,33 @@ class Extractor:
             require(0 <= value < extent, "integer address outside buffer")
             offset += value * stride
         return buffer["data"], offset * pack + env.get("vector_index", 0)
+
+    def index_view(self, ref, access, env, ptr, index):
+        """Share the proof of a scalar index location, never its loaded value.
+
+        integer_location checks indices for each use. For a direct local scalar
+        address the resulting slot and thread identify its full byte view.
+        A fresh table per evaluation prevents reuse across writes and masks.
+        """
+        views = env.get("__index_views")
+        if views is None or ptr in self.aliases:
+            return self.buffer_access(access, [env])[0]
+        if ref not in self.index_view_specs:
+            ir = self.ir
+            buffer = ir.data(access["buffer"])
+            self.index_view_specs[ref] = (
+                ir.kind(ptr) == "tirx.Var" and self.scope(ptr) == "local"
+                and access.get("dtype") == buffer["dtype"]
+                and dtype_shape(buffer["dtype"])[1] == 1
+                and not access.get("predicate")
+                and all(ir.kind(axis) != "tirx.Ramp" for axis in ir.data(access["indices"]))
+            )
+        if not self.index_view_specs[ref]:
+            return self.buffer_access(access, [env])[0]
+        key = ref, env["tid"], index, env.get("vector_index", 0)
+        if key not in views:
+            views[key] = self.buffer_access(access, [env])[0]
+        return views[key]
 
     def bound_view(self, bound, contexts):
         return self.bound_views((bound, context) for context in contexts)[0]
@@ -643,7 +670,18 @@ class Extractor:
         if len(shifts) != 1:
             raise SpecializationRequired("access has nonuniform outer-domain translation", starts)
         shift = next(iter(shifts))
-        ranges = union((a.base, a.base + width) for a in starts)
+        # A packed contiguous span has neither aliases nor overlapping
+        # lanes. Its union and multiplicity do not need an event sort.
+        begin = starts[0].base
+        packed = len(starts) == 1 or (
+            starts[-1].base == begin + (len(starts) - 1) * width
+            and all(a.base == begin + i * width for i, a in enumerate(starts))
+        )
+        if packed:
+            require(begin >= 0 and width > 0, "invalid effective byte range")
+            ranges = [(begin, begin + len(starts) * width)]
+        else:
+            ranges = union((a.base, a.base + width) for a in starts)
         alloc = "global" + str(self.ir.tensors[ptr]) if ptr in self.ir.tensors else "buffer" + str(ptr)
         lo, hi = self.bounds(Address(ranges[0][0], shift))[0], self.bounds(Address(ranges[-1][1], shift))[1]
         require(lo >= 0, "negative accessed address")
@@ -667,6 +705,35 @@ class Extractor:
         # A native vector request coalesces duplicate lane bytes within one
         # warp/sub-operation, but not across instructions or warps. Keep that
         # distinction while storing only interval multiplicities, not nodes.
+        if packed:
+            layers = [(1, ranges)]
+        else:
+            layers = self.request_layers(starts, width, groups, access_bytes)
+        logical_bytes = len(starts) * width
+        key = (
+            alloc,
+            tuple(ranges),
+            shift,
+            tuple((count, tuple(spans)) for count, spans in layers),
+            logical_bytes,
+        )
+        if key not in self.view_keys:
+            name = "v" + str(len(self.views))
+            self.view_keys[key] = name
+            self.views[name] = dict(
+                allocation=alloc,
+                offset=0,
+                shape=[byte_count(ranges)],
+                dtype="uint8",
+                ranges=[list(r) for r in ranges],
+                shift=list(shift),
+            )
+            self.view_layers[name] = layers
+            self.view_logical_bytes[name] = logical_bytes
+        return self.view_keys[key]
+
+    @staticmethod
+    def request_layers(starts, width, groups, access_bytes):
         events = Counter()
         if groups is None:
             for start in starts:
@@ -690,29 +757,7 @@ class Extractor:
             depth += events[begin]
             if begin < end and depth:
                 layers.setdefault(depth, []).append((begin, end))
-        layers = [(count, union(spans)) for count, spans in sorted(layers.items())]
-        logical_bytes = len(starts) * width
-        key = (
-            alloc,
-            tuple(ranges),
-            shift,
-            tuple((count, tuple(spans)) for count, spans in layers),
-            logical_bytes,
-        )
-        if key not in self.view_keys:
-            name = "v" + str(len(self.views))
-            self.view_keys[key] = name
-            self.views[name] = dict(
-                allocation=alloc,
-                offset=0,
-                shape=[byte_count(ranges)],
-                dtype="uint8",
-                ranges=[list(r) for r in ranges],
-                shift=list(shift),
-            )
-            self.view_layers[name] = layers
-            self.view_logical_bytes[name] = logical_bytes
-        return self.view_keys[key]
+        return [(count, union(spans)) for count, spans in sorted(layers.items())]
 
     def buffer_access(self, stmt, environments):
         ir = self.ir
@@ -748,8 +793,12 @@ class Extractor:
             "masked/rank-changing access needs a partition proof",
         )
         starts, sizes = [], set()
+        local = self.scope(ptr) == "local"
         for env in environments:
-            offset = Address(self.constant(buffer["elem_offset"], env))
+            # Integer offsets dominate specialized domains. Keep affine
+            # coefficients only when a symbolic index actually occurs.
+            offset = self.constant(buffer["elem_offset"], env)
+            shift = ZERO
             lanes = 1
             for ref, extent, stride in zip(indices, shape, strides):
                 if ir.kind(ref) == "tirx.Ramp":
@@ -760,25 +809,28 @@ class Extractor:
                 value = self.scalar(ref, env)
                 lo, hi = self.bounds(value)
                 require(0 <= lo and hi + lanes <= extent, "buffer index outside declared shape")
-                offset = offset.plus(value.scale(stride))
+                offset += value.base * stride
+                if value.shift != ZERO:
+                    shift = tuple(a + b * stride for a, b in zip(shift, value.shift))
             require(lanes * pack == width, "buffer value/ramp widths disagree")
-            bit_offset = offset.scale(bits * pack)
-            if any(step % 8 for step in bit_offset.shift):
+            bit_base = offset * bits * pack
+            if shift != ZERO:
+                shift = tuple(step * bits * pack for step in shift)
+            if shift != ZERO and any(step % 8 for step in shift):
+                bit_offset = Address(bit_base, shift)
                 raise SpecializationRequired(
                     "packed buffer translation changes byte alignment", (bit_offset,)
                 )
-            physical_width = (bit_offset.base % 8 + width * bits + 7) // 8
-            if "value" in stmt and self.scope(ptr) != "local":
+            physical_width = (bit_base % 8 + width * bits + 7) // 8
+            if "value" in stmt and not local:
                 require(
-                    bit_offset.base % 8 == 0 and width * bits % 8 == 0,
+                    bit_base % 8 == 0 and width * bits % 8 == 0,
                     "partial-byte packed store requires read-modify-write",
                 )
-            start = Address(bit_offset.base // 8, tuple(step // 8 for step in bit_offset.shift)).plus(
-                Address(base)
-            )
-            if self.scope(ptr) == "local":
-                start = start.plus(Address(env["tid"] * self.local_sizes[ptr]))
-            starts.append(start)
+            byte_base = bit_base // 8 + base
+            if local:
+                byte_base += env["tid"] * self.local_sizes[ptr]
+            starts.append(Address(byte_base, ZERO if shift == ZERO else tuple(step // 8 for step in shift)))
             sizes.add(physical_width)
         require(len(sizes) == 1, "packed transfer requires uniform byte footprints")
         physical_width = sizes.pop()
@@ -2057,6 +2109,10 @@ class Extractor:
                 spans = [Span((view["allocation"],), a + offset, b + offset) for a, b in view["ranges"]]
                 entry.access(spans, region, write=write, release="D", local=True)
 
+    def loop_trial_inputs(self):
+        """Read-only inputs shared by speculative loop extractions."""
+        return self.ir, self.integer_constants
+
     def parameterized_loop(self, ref, env, count, lo):
         """Commit a repeated phase only after its state/initialization proofs.
 
@@ -2065,9 +2121,7 @@ class Extractor:
         The immutable source TIR is shared, rather than copied with each trial.
         """
         trial = copy(self)
-        trial.__dict__ = deepcopy(
-            self.__dict__, {id(self.ir): self.ir, id(self.integer_constants): self.integer_constants}
-        )
+        trial.__dict__ = deepcopy(self.__dict__, {id(obj): obj for obj in self.loop_trial_inputs()})
         try:
             trial.emit_parameterized_loop(ref, env, count, lo)
         except SequentialLoopRequired as error:

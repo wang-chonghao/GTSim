@@ -1,0 +1,205 @@
+{
+  "schema": "gtsim.copy-receipt.v1",
+  "bundle_sha256": "fba1f35756fb969acec4cd987be61918ba20fd5f24c9de0f5ec1bc4b2166cc22",
+  "pasm_sha256": "db3d419c63359e46e9097c860c6dce2cfcc7733839b1869757f0350aa0391187",
+  "tilelang": "cd65f13dbffffef1d72fed6620c74886cb1ab877",
+  "target": "ppu_15",
+  "sdk": "hgcc 2.2.0-663c22",
+  "options": "-arch=ppu_15 -hgbin -O3 -lineinfo -std=c++20 --keep -DPPU_DEFAULT",
+  "mapping": "Reviewed gqa.hg:61,190. Device TIR unrolled i, threadIdx.x; per-warp two 256 B rows at 2048 B pitch. Interleaved mask at gqa.hg:65.",
+  "kernels": {
+    "flashattn_gqa_decode_no_split_kernel": {
+      "parameters": [
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            32,
+            128
+          ]
+        },
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            8192,
+            8,
+            128
+          ]
+        },
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            8192,
+            8,
+            128
+          ]
+        },
+        {
+          "dtype": "uint8",
+          "shape": [
+            1,
+            8192,
+            8
+          ]
+        },
+        {
+          "dtype": "float16",
+          "shape": [
+            1,
+            32,
+            128
+          ]
+        }
+      ],
+      "copies": {
+        "op4": {
+          "lines": [
+            737,
+            840
+          ],
+          "allocation": "global1",
+          "unrelated_loads": [
+            737,
+            742,
+            743,
+            751,
+            752,
+            753,
+            754,
+            755,
+            756,
+            757,
+            758,
+            759,
+            760,
+            761,
+            762,
+            763,
+            764,
+            765,
+            766,
+            767,
+            768,
+            769,
+            770,
+            771,
+            772,
+            777,
+            783,
+            784,
+            785,
+            786,
+            787,
+            788
+          ],
+          "counter": "ordered_vector_loads",
+          "warps": 4,
+          "rounds": 16,
+          "lane_bytes": 16,
+          "kind": "sync",
+          "device_nodes": [
+            672
+          ],
+          "load_addresses": [
+            "[0x0] @vreg[118:119]",
+            "[0x880] @vreg[118:119]",
+            "[0x900] @vreg[118:119]",
+            "[0x980] @vreg[118:119]",
+            "[0xa00] @vreg[118:119]",
+            "[0xa80] @vreg[118:119]",
+            "[0xb00] @vreg[118:119]",
+            "[0xb80] @vreg[118:119]",
+            "[0xc00] @vreg[118:119]",
+            "[0xc80] @vreg[118:119]",
+            "[0xd00] @vreg[118:119]",
+            "[0xd80] @vreg[118:119]",
+            "[0xe00] @vreg[118:119]",
+            "[0xe80] @vreg[118:119]",
+            "[0xf00] @vreg[118:119]",
+            "[0xf80] @vreg[118:119]"
+          ],
+          "address_live_ins": [
+            "emsk",
+            "sreg6",
+            "sreg7",
+            "vreg10",
+            "vreg106",
+            "vreg107",
+            "vreg108",
+            "vreg109",
+            "vreg11",
+            "vreg12",
+            "vreg13",
+            "vreg14",
+            "vreg15",
+            "vreg16",
+            "vreg27",
+            "vreg4",
+            "vreg5",
+            "vreg6",
+            "vreg7",
+            "vreg8",
+            "vreg86",
+            "vreg87",
+            "vreg9"
+          ]
+        },
+        "op19": {
+          "lines": [
+            2786,
+            2833
+          ],
+          "allocation": "global2",
+          "warps": 4,
+          "rounds": 16,
+          "lane_bytes": 16,
+          "kind": "sync",
+          "device_nodes": [
+            1337
+          ],
+          "load_addresses": [
+            "[0x0] @vreg[150:151]",
+            "[0x880] @vreg[150:151]",
+            "[0x900] @vreg[150:151]",
+            "[0x980] @vreg[150:151]",
+            "[0xa00] @vreg[150:151]",
+            "[0xa80] @vreg[150:151]",
+            "[0xb00] @vreg[150:151]",
+            "[0xb80] @vreg[150:151]",
+            "[0xc00] @vreg[150:151]",
+            "[0xc80] @vreg[150:151]",
+            "[0xd00] @vreg[150:151]",
+            "[0xd80] @vreg[150:151]",
+            "[0xe00] @vreg[150:151]",
+            "[0xe80] @vreg[150:151]",
+            "[0xf00] @vreg[150:151]",
+            "[0xf80] @vreg[150:151]"
+          ],
+          "address_live_ins": [
+            "emsk",
+            "vreg100",
+            "vreg101",
+            "vreg102",
+            "vreg103",
+            "vreg150",
+            "vreg151",
+            "vreg88",
+            "vreg89",
+            "vreg90",
+            "vreg91",
+            "vreg92",
+            "vreg93",
+            "vreg94",
+            "vreg95",
+            "vreg96",
+            "vreg97",
+            "vreg98",
+            "vreg99"
+          ]
+        }
+      }
+    }
+  }
+}

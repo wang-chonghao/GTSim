@@ -1,0 +1,11 @@
+{
+  "kvd_fill_bytes": 64,
+  "l2_fill_bytes": 64,
+  "llc_fill_bytes": 64,
+  "merge_misses": true,
+  "dependency_latency": true,
+  "simd_cycles": 4,
+  "sfu_cycles": 4,
+  "shuffle_cycles": 6,
+  "tsm_shared_fraction": 0.775
+}

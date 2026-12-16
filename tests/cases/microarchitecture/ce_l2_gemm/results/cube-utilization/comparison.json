@@ -1,0 +1,192 @@
+{
+  "hardware_profile_sha256": "83caa0beaf5d0f5e3435e3d9e7b55d017cfd5f29a330749703543d1f0d6bbfa8",
+  "shape": [
+    4096,
+    4096,
+    4096
+  ],
+  "best": "prefetch-256-32-s4",
+  "records": [
+    {
+      "case": "extended-sweep",
+      "tile": [
+        128,
+        128,
+        32
+      ],
+      "stages": 2,
+      "register_stages": 0,
+      "placement": "CTA ID modulo CU count; independent FIFO per CU",
+      "microseconds": 736.0793498912949,
+      "cube_busy": 0.44955962727968624,
+      "register_kib": 80.0,
+      "tsm_kib": 32.0,
+      "resident_ctas": 6,
+      "llc_read_mib": 1522.8515625,
+      "hbm_read_mib": 247.1875,
+      "host_seconds": 1038.6008202850353,
+      "input_sha256": "be271a0ac8be93ecc3b15de70e4160f2e98289370eaa94672a91dba9f89b0c50"
+    },
+    {
+      "case": "prefetch-256-64-s2",
+      "tile": [
+        256,
+        256,
+        64
+      ],
+      "stages": 2,
+      "register_stages": 2,
+      "placement": "CTA ID modulo CU count; independent FIFO per CU",
+      "microseconds": 450.5842742383896,
+      "cube_busy": 0.7344054755233862,
+      "register_kib": 400.0,
+      "tsm_kib": 128.0,
+      "resident_ctas": 1,
+      "llc_read_mib": 685.0,
+      "hbm_read_mib": 511.84375,
+      "host_seconds": 90.08228795486502,
+      "input_sha256": "3e5e13ca3ec10bba5680a7c4912c122fb51596033d1b644697c925f872bd1993"
+    },
+    {
+      "case": "prefetch-256-32-s4",
+      "tile": [
+        256,
+        256,
+        32
+      ],
+      "stages": 4,
+      "register_stages": 4,
+      "placement": "CTA ID modulo CU count; independent FIFO per CU",
+      "microseconds": 404.53330350337075,
+      "cube_busy": 0.8180081969015118,
+      "register_kib": 400.0,
+      "tsm_kib": 128.0,
+      "resident_ctas": 1,
+      "llc_read_mib": 676.34375,
+      "hbm_read_mib": 491.953125,
+      "host_seconds": 214.5662219610531,
+      "input_sha256": "18cac5bbbbaa582381b71fc060fc50712f62e8f184cea6637ea8699976fd8c48"
+    },
+    {
+      "case": "prefetch-256x128-64-s2",
+      "tile": [
+        256,
+        128,
+        64
+      ],
+      "stages": 2,
+      "register_stages": 2,
+      "placement": "CTA ID modulo CU count; independent FIFO per CU",
+      "microseconds": 570.5568800501181,
+      "cube_busy": 0.5799799630079595,
+      "register_kib": 240.0,
+      "tsm_kib": 96.0,
+      "resident_ctas": 2,
+      "llc_read_mib": 910.25,
+      "hbm_read_mib": 318.0,
+      "host_seconds": 234.13517694803886,
+      "input_sha256": "aa41eb048096eb25f387275eaa8a40e7140fe094fa18a66cbc9d9becd2887093"
+    },
+    {
+      "case": "prefetch-128x256-64-s2",
+      "tile": [
+        128,
+        256,
+        64
+      ],
+      "stages": 2,
+      "register_stages": 2,
+      "placement": "CTA ID modulo CU count; independent FIFO per CU",
+      "microseconds": 584.2169178457928,
+      "cube_busy": 0.5664189928042279,
+      "register_kib": 240.0,
+      "tsm_kib": 96.0,
+      "resident_ctas": 2,
+      "llc_read_mib": 1283.65625,
+      "hbm_read_mib": 365.0,
+      "host_seconds": 234.4911656449549,
+      "input_sha256": "561e4f3f539c69182b674cdc2c754a1a4a193aca0b21824396b1da627b4c38b9"
+    },
+    {
+      "case": "prefetch-256-64-s4r2",
+      "tile": [
+        256,
+        256,
+        64
+      ],
+      "stages": 4,
+      "register_stages": 2,
+      "placement": "CTA ID modulo CU count; independent FIFO per CU",
+      "microseconds": 418.87486866477315,
+      "cube_busy": 0.7900009834446141,
+      "register_kib": 400.0,
+      "tsm_kib": 256.0,
+      "resident_ctas": 1,
+      "llc_read_mib": 673.0,
+      "hbm_read_mib": 472.84375,
+      "host_seconds": 113.52629017899744,
+      "input_sha256": "2e3683958609c846fbeca0a46721ee93536339018daab3a75422362e4464c7a0"
+    },
+    {
+      "case": "prefetch-256-64-s4r2-grouped",
+      "tile": [
+        256,
+        256,
+        64
+      ],
+      "stages": 4,
+      "register_stages": 2,
+      "placement": "grouped-2x2 rank modulo CU count; independent CTA-ID FIFO per CU",
+      "microseconds": 419.2471211912921,
+      "cube_busy": 0.7892995359040702,
+      "register_kib": 400.0,
+      "tsm_kib": 256.0,
+      "resident_ctas": 1,
+      "llc_read_mib": 713.875,
+      "hbm_read_mib": 370.375,
+      "host_seconds": 101.08123008999974,
+      "input_sha256": "2e3683958609c846fbeca0a46721ee93536339018daab3a75422362e4464c7a0"
+    },
+    {
+      "case": "prefetch-256-32-s8r4",
+      "tile": [
+        256,
+        256,
+        32
+      ],
+      "stages": 8,
+      "register_stages": 4,
+      "placement": "row-major rank modulo CU count; independent CTA-ID FIFO per CU",
+      "microseconds": 411.24122961775527,
+      "cube_busy": 0.8046653262198039,
+      "register_kib": 400.0,
+      "tsm_kib": 256.0,
+      "resident_ctas": 1,
+      "llc_read_mib": 670.65625,
+      "hbm_read_mib": 435.84375,
+      "host_seconds": 120.57733390992507,
+      "input_sha256": "060b1befa37ad3a3f84653917a0efc5bc8a856482111a30af44a37d57e4d2d9b"
+    },
+    {
+      "case": "prefetch-256-32-s8r4-grouped",
+      "tile": [
+        256,
+        256,
+        32
+      ],
+      "stages": 8,
+      "register_stages": 4,
+      "placement": "grouped-2x2 rank modulo CU count; independent CTA-ID FIFO per CU",
+      "microseconds": 415.7135822189996,
+      "cube_busy": 0.7960085316892023,
+      "register_kib": 400.0,
+      "tsm_kib": 256.0,
+      "resident_ctas": 1,
+      "llc_read_mib": 701.828125,
+      "hbm_read_mib": 325.0625,
+      "host_seconds": 129.97088175686076,
+      "input_sha256": "060b1befa37ad3a3f84653917a0efc5bc8a856482111a30af44a37d57e4d2d9b"
+    }
+  ],
+  "busy_definition": "sum(CU Cube pure service cycles) / (39 * kernel cycles); includes output drain in kernel time"
+}

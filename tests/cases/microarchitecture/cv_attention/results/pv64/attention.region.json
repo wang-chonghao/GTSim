@@ -1,0 +1,3022 @@
+{
+  "schema": "gtsim.region.v2",
+  "arch": "ppu15",
+  "memory_model": "effective-byte-hierarchy",
+  "request_quantum_bytes": 16384,
+  "grid": [
+    1,
+    256,
+    1
+  ],
+  "lanes": 1,
+  "provenance": "Handwritten DeepSeek-width window attention; FP16 inputs/probability, FP32 softmax/output",
+  "assumptions": [
+    "Model H=64,D=512,W=128; experiment chooses 256 queries with full rolling windows.",
+    "No gather/sink/online softmax or quantization scales. K and V alias the same latent KV.",
+    "Score stays in registers for Vector; probability stages through TSM for PV.",
+    "TSM operand reads fully charged; current shared 128 B/cycle/CU profile unchanged.",
+    "32 lanes per row; local and butterfly reductions explicitly charged. No physical layout certification.",
+    "Normalized FP32 probabilities rounded once to FP16 before PV; row reciprocal then multiplication.",
+    "Cold cache, final writeback included; hand DSL, not compiler-exported executable."
+  ],
+  "cta": {
+    "warps": 8,
+    "register_bytes": 215040,
+    "tsm_bytes": 212992,
+    "source": "Explicit non-overcommitted full tile buffers"
+  },
+  "allocations": {
+    "Q": {
+      "storage": "global",
+      "bytes": 16777216,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "KV": {
+      "storage": "global",
+      "bytes": 392192,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "O": {
+      "storage": "global",
+      "bytes": 33554432,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "shared": {
+      "storage": "tsm",
+      "bytes": 212992,
+      "slots": 1,
+      "lane_stride": 0
+    },
+    "registers": {
+      "storage": "register",
+      "bytes": 215040,
+      "slots": 1,
+      "lane_stride": 0
+    }
+  },
+  "views": {
+    "Q": {
+      "allocation": "Q",
+      "offset": 0,
+      "shape": [
+        65536
+      ],
+      "dtype": "uint8",
+      "ranges": [
+        [
+          0,
+          65536
+        ]
+      ],
+      "shift": [
+        65536,
+        65536,
+        0,
+        0,
+        0
+      ]
+    },
+    "KV": {
+      "allocation": "KV",
+      "offset": 0,
+      "shape": [
+        131072
+      ],
+      "dtype": "uint8",
+      "ranges": [
+        [
+          0,
+          131072
+        ]
+      ],
+      "shift": [
+        0,
+        1024,
+        0,
+        0,
+        0
+      ]
+    },
+    "O": {
+      "allocation": "O",
+      "offset": 0,
+      "shape": [
+        131072
+      ],
+      "dtype": "uint8",
+      "ranges": [
+        [
+          0,
+          131072
+        ]
+      ],
+      "shift": [
+        131072,
+        131072,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "templates": [
+    {
+      "id": "attention",
+      "view": "O",
+      "chunks": 1,
+      "execution": "dag",
+      "operations": [
+        {
+          "id": "load_q",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "Q",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              0,
+              65536
+            ]
+          ],
+          "shift": [
+            65536,
+            65536,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "load_kv",
+          "kind": "memory",
+          "depends": [],
+          "allocation": "KV",
+          "access": "read",
+          "path": "l2",
+          "ranges": [
+            [
+              0,
+              131072
+            ]
+          ],
+          "shift": [
+            0,
+            1024,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "stage_q",
+          "kind": "port",
+          "depends": [
+            "load_q"
+          ],
+          "port": "TSM",
+          "bytes": 65536
+        },
+        {
+          "id": "stage_kv",
+          "kind": "port",
+          "depends": [
+            "load_kv"
+          ],
+          "port": "TSM",
+          "bytes": 131072
+        },
+        {
+          "id": "h0_qk_read",
+          "kind": "port",
+          "depends": [
+            "stage_q",
+            "stage_kv"
+          ],
+          "port": "TSM",
+          "bytes": 196608
+        },
+        {
+          "id": "h0_qk_clear",
+          "kind": "vector",
+          "depends": [
+            "stage_q",
+            "stage_kv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 8192
+        },
+        {
+          "id": "h0_qk",
+          "kind": "cube",
+          "depends": [
+            "h0_qk_read",
+            "h0_qk_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            128,
+            512
+          ]
+        },
+        {
+          "id": "h0_scale",
+          "kind": "vector",
+          "depends": [
+            "h0_qk"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 8192
+        },
+        {
+          "id": "h0_max_local",
+          "kind": "vector",
+          "depends": [
+            "h0_scale"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 6144
+        },
+        {
+          "id": "h0_max_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "h0_max_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_combine0",
+          "kind": "vector",
+          "depends": [
+            "h0_max_shuffle0"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "h0_max_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_combine1",
+          "kind": "vector",
+          "depends": [
+            "h0_max_shuffle1"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "h0_max_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_combine2",
+          "kind": "vector",
+          "depends": [
+            "h0_max_shuffle2"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "h0_max_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_combine3",
+          "kind": "vector",
+          "depends": [
+            "h0_max_shuffle3"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "h0_max_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_max_combine4",
+          "kind": "vector",
+          "depends": [
+            "h0_max_shuffle4"
+          ],
+          "op": "max",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_subtract",
+          "kind": "vector",
+          "depends": [
+            "h0_max_combine4"
+          ],
+          "op": "sub",
+          "dtype": "float32",
+          "elements": 8192
+        },
+        {
+          "id": "h0_exp",
+          "kind": "vector",
+          "depends": [
+            "h0_subtract"
+          ],
+          "op": "exp",
+          "dtype": "float32",
+          "elements": 8192
+        },
+        {
+          "id": "h0_sum_local",
+          "kind": "vector",
+          "depends": [
+            "h0_exp"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 6144
+        },
+        {
+          "id": "h0_sum_shuffle0",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_local"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_combine0",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_shuffle0"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_shuffle1",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_combine0"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_combine1",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_shuffle1"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_shuffle2",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_combine1"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_combine2",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_shuffle2"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_shuffle3",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_combine2"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_combine3",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_shuffle3"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_shuffle4",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_combine3"
+          ],
+          "op": "shuffle_xor",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_sum_combine4",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_shuffle4"
+          ],
+          "op": "add",
+          "dtype": "float32",
+          "elements": 2048
+        },
+        {
+          "id": "h0_reciprocal",
+          "kind": "vector",
+          "depends": [
+            "h0_sum_combine4"
+          ],
+          "op": "div",
+          "dtype": "float32",
+          "elements": 64
+        },
+        {
+          "id": "h0_normalize",
+          "kind": "vector",
+          "depends": [
+            "h0_exp",
+            "h0_reciprocal"
+          ],
+          "op": "mul",
+          "dtype": "float32",
+          "elements": 8192
+        },
+        {
+          "id": "h0_cast",
+          "kind": "vector",
+          "depends": [
+            "h0_normalize"
+          ],
+          "op": "cast",
+          "dtype": "float32",
+          "elements": 8192,
+          "output_dtype": "float16"
+        },
+        {
+          "id": "h0_prob_write",
+          "kind": "port",
+          "depends": [
+            "h0_cast"
+          ],
+          "port": "TSM",
+          "bytes": 16384
+        },
+        {
+          "id": "h0_v0_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v0_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v0_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v0_pv_read",
+            "h0_v0_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v0_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v0_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              0,
+              256
+            ],
+            [
+              2048,
+              2304
+            ],
+            [
+              4096,
+              4352
+            ],
+            [
+              6144,
+              6400
+            ],
+            [
+              8192,
+              8448
+            ],
+            [
+              10240,
+              10496
+            ],
+            [
+              12288,
+              12544
+            ],
+            [
+              14336,
+              14592
+            ],
+            [
+              16384,
+              16640
+            ],
+            [
+              18432,
+              18688
+            ],
+            [
+              20480,
+              20736
+            ],
+            [
+              22528,
+              22784
+            ],
+            [
+              24576,
+              24832
+            ],
+            [
+              26624,
+              26880
+            ],
+            [
+              28672,
+              28928
+            ],
+            [
+              30720,
+              30976
+            ],
+            [
+              32768,
+              33024
+            ],
+            [
+              34816,
+              35072
+            ],
+            [
+              36864,
+              37120
+            ],
+            [
+              38912,
+              39168
+            ],
+            [
+              40960,
+              41216
+            ],
+            [
+              43008,
+              43264
+            ],
+            [
+              45056,
+              45312
+            ],
+            [
+              47104,
+              47360
+            ],
+            [
+              49152,
+              49408
+            ],
+            [
+              51200,
+              51456
+            ],
+            [
+              53248,
+              53504
+            ],
+            [
+              55296,
+              55552
+            ],
+            [
+              57344,
+              57600
+            ],
+            [
+              59392,
+              59648
+            ],
+            [
+              61440,
+              61696
+            ],
+            [
+              63488,
+              63744
+            ],
+            [
+              65536,
+              65792
+            ],
+            [
+              67584,
+              67840
+            ],
+            [
+              69632,
+              69888
+            ],
+            [
+              71680,
+              71936
+            ],
+            [
+              73728,
+              73984
+            ],
+            [
+              75776,
+              76032
+            ],
+            [
+              77824,
+              78080
+            ],
+            [
+              79872,
+              80128
+            ],
+            [
+              81920,
+              82176
+            ],
+            [
+              83968,
+              84224
+            ],
+            [
+              86016,
+              86272
+            ],
+            [
+              88064,
+              88320
+            ],
+            [
+              90112,
+              90368
+            ],
+            [
+              92160,
+              92416
+            ],
+            [
+              94208,
+              94464
+            ],
+            [
+              96256,
+              96512
+            ],
+            [
+              98304,
+              98560
+            ],
+            [
+              100352,
+              100608
+            ],
+            [
+              102400,
+              102656
+            ],
+            [
+              104448,
+              104704
+            ],
+            [
+              106496,
+              106752
+            ],
+            [
+              108544,
+              108800
+            ],
+            [
+              110592,
+              110848
+            ],
+            [
+              112640,
+              112896
+            ],
+            [
+              114688,
+              114944
+            ],
+            [
+              116736,
+              116992
+            ],
+            [
+              118784,
+              119040
+            ],
+            [
+              120832,
+              121088
+            ],
+            [
+              122880,
+              123136
+            ],
+            [
+              124928,
+              125184
+            ],
+            [
+              126976,
+              127232
+            ],
+            [
+              129024,
+              129280
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v64_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v0_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v64_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v0_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v64_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v64_pv_read",
+            "h0_v64_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v64_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v64_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              256,
+              512
+            ],
+            [
+              2304,
+              2560
+            ],
+            [
+              4352,
+              4608
+            ],
+            [
+              6400,
+              6656
+            ],
+            [
+              8448,
+              8704
+            ],
+            [
+              10496,
+              10752
+            ],
+            [
+              12544,
+              12800
+            ],
+            [
+              14592,
+              14848
+            ],
+            [
+              16640,
+              16896
+            ],
+            [
+              18688,
+              18944
+            ],
+            [
+              20736,
+              20992
+            ],
+            [
+              22784,
+              23040
+            ],
+            [
+              24832,
+              25088
+            ],
+            [
+              26880,
+              27136
+            ],
+            [
+              28928,
+              29184
+            ],
+            [
+              30976,
+              31232
+            ],
+            [
+              33024,
+              33280
+            ],
+            [
+              35072,
+              35328
+            ],
+            [
+              37120,
+              37376
+            ],
+            [
+              39168,
+              39424
+            ],
+            [
+              41216,
+              41472
+            ],
+            [
+              43264,
+              43520
+            ],
+            [
+              45312,
+              45568
+            ],
+            [
+              47360,
+              47616
+            ],
+            [
+              49408,
+              49664
+            ],
+            [
+              51456,
+              51712
+            ],
+            [
+              53504,
+              53760
+            ],
+            [
+              55552,
+              55808
+            ],
+            [
+              57600,
+              57856
+            ],
+            [
+              59648,
+              59904
+            ],
+            [
+              61696,
+              61952
+            ],
+            [
+              63744,
+              64000
+            ],
+            [
+              65792,
+              66048
+            ],
+            [
+              67840,
+              68096
+            ],
+            [
+              69888,
+              70144
+            ],
+            [
+              71936,
+              72192
+            ],
+            [
+              73984,
+              74240
+            ],
+            [
+              76032,
+              76288
+            ],
+            [
+              78080,
+              78336
+            ],
+            [
+              80128,
+              80384
+            ],
+            [
+              82176,
+              82432
+            ],
+            [
+              84224,
+              84480
+            ],
+            [
+              86272,
+              86528
+            ],
+            [
+              88320,
+              88576
+            ],
+            [
+              90368,
+              90624
+            ],
+            [
+              92416,
+              92672
+            ],
+            [
+              94464,
+              94720
+            ],
+            [
+              96512,
+              96768
+            ],
+            [
+              98560,
+              98816
+            ],
+            [
+              100608,
+              100864
+            ],
+            [
+              102656,
+              102912
+            ],
+            [
+              104704,
+              104960
+            ],
+            [
+              106752,
+              107008
+            ],
+            [
+              108800,
+              109056
+            ],
+            [
+              110848,
+              111104
+            ],
+            [
+              112896,
+              113152
+            ],
+            [
+              114944,
+              115200
+            ],
+            [
+              116992,
+              117248
+            ],
+            [
+              119040,
+              119296
+            ],
+            [
+              121088,
+              121344
+            ],
+            [
+              123136,
+              123392
+            ],
+            [
+              125184,
+              125440
+            ],
+            [
+              127232,
+              127488
+            ],
+            [
+              129280,
+              129536
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v128_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v64_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v128_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v64_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v128_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v128_pv_read",
+            "h0_v128_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v128_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v128_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              512,
+              768
+            ],
+            [
+              2560,
+              2816
+            ],
+            [
+              4608,
+              4864
+            ],
+            [
+              6656,
+              6912
+            ],
+            [
+              8704,
+              8960
+            ],
+            [
+              10752,
+              11008
+            ],
+            [
+              12800,
+              13056
+            ],
+            [
+              14848,
+              15104
+            ],
+            [
+              16896,
+              17152
+            ],
+            [
+              18944,
+              19200
+            ],
+            [
+              20992,
+              21248
+            ],
+            [
+              23040,
+              23296
+            ],
+            [
+              25088,
+              25344
+            ],
+            [
+              27136,
+              27392
+            ],
+            [
+              29184,
+              29440
+            ],
+            [
+              31232,
+              31488
+            ],
+            [
+              33280,
+              33536
+            ],
+            [
+              35328,
+              35584
+            ],
+            [
+              37376,
+              37632
+            ],
+            [
+              39424,
+              39680
+            ],
+            [
+              41472,
+              41728
+            ],
+            [
+              43520,
+              43776
+            ],
+            [
+              45568,
+              45824
+            ],
+            [
+              47616,
+              47872
+            ],
+            [
+              49664,
+              49920
+            ],
+            [
+              51712,
+              51968
+            ],
+            [
+              53760,
+              54016
+            ],
+            [
+              55808,
+              56064
+            ],
+            [
+              57856,
+              58112
+            ],
+            [
+              59904,
+              60160
+            ],
+            [
+              61952,
+              62208
+            ],
+            [
+              64000,
+              64256
+            ],
+            [
+              66048,
+              66304
+            ],
+            [
+              68096,
+              68352
+            ],
+            [
+              70144,
+              70400
+            ],
+            [
+              72192,
+              72448
+            ],
+            [
+              74240,
+              74496
+            ],
+            [
+              76288,
+              76544
+            ],
+            [
+              78336,
+              78592
+            ],
+            [
+              80384,
+              80640
+            ],
+            [
+              82432,
+              82688
+            ],
+            [
+              84480,
+              84736
+            ],
+            [
+              86528,
+              86784
+            ],
+            [
+              88576,
+              88832
+            ],
+            [
+              90624,
+              90880
+            ],
+            [
+              92672,
+              92928
+            ],
+            [
+              94720,
+              94976
+            ],
+            [
+              96768,
+              97024
+            ],
+            [
+              98816,
+              99072
+            ],
+            [
+              100864,
+              101120
+            ],
+            [
+              102912,
+              103168
+            ],
+            [
+              104960,
+              105216
+            ],
+            [
+              107008,
+              107264
+            ],
+            [
+              109056,
+              109312
+            ],
+            [
+              111104,
+              111360
+            ],
+            [
+              113152,
+              113408
+            ],
+            [
+              115200,
+              115456
+            ],
+            [
+              117248,
+              117504
+            ],
+            [
+              119296,
+              119552
+            ],
+            [
+              121344,
+              121600
+            ],
+            [
+              123392,
+              123648
+            ],
+            [
+              125440,
+              125696
+            ],
+            [
+              127488,
+              127744
+            ],
+            [
+              129536,
+              129792
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v192_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v128_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v192_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v128_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v192_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v192_pv_read",
+            "h0_v192_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v192_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v192_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              768,
+              1024
+            ],
+            [
+              2816,
+              3072
+            ],
+            [
+              4864,
+              5120
+            ],
+            [
+              6912,
+              7168
+            ],
+            [
+              8960,
+              9216
+            ],
+            [
+              11008,
+              11264
+            ],
+            [
+              13056,
+              13312
+            ],
+            [
+              15104,
+              15360
+            ],
+            [
+              17152,
+              17408
+            ],
+            [
+              19200,
+              19456
+            ],
+            [
+              21248,
+              21504
+            ],
+            [
+              23296,
+              23552
+            ],
+            [
+              25344,
+              25600
+            ],
+            [
+              27392,
+              27648
+            ],
+            [
+              29440,
+              29696
+            ],
+            [
+              31488,
+              31744
+            ],
+            [
+              33536,
+              33792
+            ],
+            [
+              35584,
+              35840
+            ],
+            [
+              37632,
+              37888
+            ],
+            [
+              39680,
+              39936
+            ],
+            [
+              41728,
+              41984
+            ],
+            [
+              43776,
+              44032
+            ],
+            [
+              45824,
+              46080
+            ],
+            [
+              47872,
+              48128
+            ],
+            [
+              49920,
+              50176
+            ],
+            [
+              51968,
+              52224
+            ],
+            [
+              54016,
+              54272
+            ],
+            [
+              56064,
+              56320
+            ],
+            [
+              58112,
+              58368
+            ],
+            [
+              60160,
+              60416
+            ],
+            [
+              62208,
+              62464
+            ],
+            [
+              64256,
+              64512
+            ],
+            [
+              66304,
+              66560
+            ],
+            [
+              68352,
+              68608
+            ],
+            [
+              70400,
+              70656
+            ],
+            [
+              72448,
+              72704
+            ],
+            [
+              74496,
+              74752
+            ],
+            [
+              76544,
+              76800
+            ],
+            [
+              78592,
+              78848
+            ],
+            [
+              80640,
+              80896
+            ],
+            [
+              82688,
+              82944
+            ],
+            [
+              84736,
+              84992
+            ],
+            [
+              86784,
+              87040
+            ],
+            [
+              88832,
+              89088
+            ],
+            [
+              90880,
+              91136
+            ],
+            [
+              92928,
+              93184
+            ],
+            [
+              94976,
+              95232
+            ],
+            [
+              97024,
+              97280
+            ],
+            [
+              99072,
+              99328
+            ],
+            [
+              101120,
+              101376
+            ],
+            [
+              103168,
+              103424
+            ],
+            [
+              105216,
+              105472
+            ],
+            [
+              107264,
+              107520
+            ],
+            [
+              109312,
+              109568
+            ],
+            [
+              111360,
+              111616
+            ],
+            [
+              113408,
+              113664
+            ],
+            [
+              115456,
+              115712
+            ],
+            [
+              117504,
+              117760
+            ],
+            [
+              119552,
+              119808
+            ],
+            [
+              121600,
+              121856
+            ],
+            [
+              123648,
+              123904
+            ],
+            [
+              125696,
+              125952
+            ],
+            [
+              127744,
+              128000
+            ],
+            [
+              129792,
+              130048
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v256_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v192_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v256_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v192_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v256_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v256_pv_read",
+            "h0_v256_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v256_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v256_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              1024,
+              1280
+            ],
+            [
+              3072,
+              3328
+            ],
+            [
+              5120,
+              5376
+            ],
+            [
+              7168,
+              7424
+            ],
+            [
+              9216,
+              9472
+            ],
+            [
+              11264,
+              11520
+            ],
+            [
+              13312,
+              13568
+            ],
+            [
+              15360,
+              15616
+            ],
+            [
+              17408,
+              17664
+            ],
+            [
+              19456,
+              19712
+            ],
+            [
+              21504,
+              21760
+            ],
+            [
+              23552,
+              23808
+            ],
+            [
+              25600,
+              25856
+            ],
+            [
+              27648,
+              27904
+            ],
+            [
+              29696,
+              29952
+            ],
+            [
+              31744,
+              32000
+            ],
+            [
+              33792,
+              34048
+            ],
+            [
+              35840,
+              36096
+            ],
+            [
+              37888,
+              38144
+            ],
+            [
+              39936,
+              40192
+            ],
+            [
+              41984,
+              42240
+            ],
+            [
+              44032,
+              44288
+            ],
+            [
+              46080,
+              46336
+            ],
+            [
+              48128,
+              48384
+            ],
+            [
+              50176,
+              50432
+            ],
+            [
+              52224,
+              52480
+            ],
+            [
+              54272,
+              54528
+            ],
+            [
+              56320,
+              56576
+            ],
+            [
+              58368,
+              58624
+            ],
+            [
+              60416,
+              60672
+            ],
+            [
+              62464,
+              62720
+            ],
+            [
+              64512,
+              64768
+            ],
+            [
+              66560,
+              66816
+            ],
+            [
+              68608,
+              68864
+            ],
+            [
+              70656,
+              70912
+            ],
+            [
+              72704,
+              72960
+            ],
+            [
+              74752,
+              75008
+            ],
+            [
+              76800,
+              77056
+            ],
+            [
+              78848,
+              79104
+            ],
+            [
+              80896,
+              81152
+            ],
+            [
+              82944,
+              83200
+            ],
+            [
+              84992,
+              85248
+            ],
+            [
+              87040,
+              87296
+            ],
+            [
+              89088,
+              89344
+            ],
+            [
+              91136,
+              91392
+            ],
+            [
+              93184,
+              93440
+            ],
+            [
+              95232,
+              95488
+            ],
+            [
+              97280,
+              97536
+            ],
+            [
+              99328,
+              99584
+            ],
+            [
+              101376,
+              101632
+            ],
+            [
+              103424,
+              103680
+            ],
+            [
+              105472,
+              105728
+            ],
+            [
+              107520,
+              107776
+            ],
+            [
+              109568,
+              109824
+            ],
+            [
+              111616,
+              111872
+            ],
+            [
+              113664,
+              113920
+            ],
+            [
+              115712,
+              115968
+            ],
+            [
+              117760,
+              118016
+            ],
+            [
+              119808,
+              120064
+            ],
+            [
+              121856,
+              122112
+            ],
+            [
+              123904,
+              124160
+            ],
+            [
+              125952,
+              126208
+            ],
+            [
+              128000,
+              128256
+            ],
+            [
+              130048,
+              130304
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v320_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v256_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v320_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v256_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v320_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v320_pv_read",
+            "h0_v320_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v320_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v320_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              1280,
+              1536
+            ],
+            [
+              3328,
+              3584
+            ],
+            [
+              5376,
+              5632
+            ],
+            [
+              7424,
+              7680
+            ],
+            [
+              9472,
+              9728
+            ],
+            [
+              11520,
+              11776
+            ],
+            [
+              13568,
+              13824
+            ],
+            [
+              15616,
+              15872
+            ],
+            [
+              17664,
+              17920
+            ],
+            [
+              19712,
+              19968
+            ],
+            [
+              21760,
+              22016
+            ],
+            [
+              23808,
+              24064
+            ],
+            [
+              25856,
+              26112
+            ],
+            [
+              27904,
+              28160
+            ],
+            [
+              29952,
+              30208
+            ],
+            [
+              32000,
+              32256
+            ],
+            [
+              34048,
+              34304
+            ],
+            [
+              36096,
+              36352
+            ],
+            [
+              38144,
+              38400
+            ],
+            [
+              40192,
+              40448
+            ],
+            [
+              42240,
+              42496
+            ],
+            [
+              44288,
+              44544
+            ],
+            [
+              46336,
+              46592
+            ],
+            [
+              48384,
+              48640
+            ],
+            [
+              50432,
+              50688
+            ],
+            [
+              52480,
+              52736
+            ],
+            [
+              54528,
+              54784
+            ],
+            [
+              56576,
+              56832
+            ],
+            [
+              58624,
+              58880
+            ],
+            [
+              60672,
+              60928
+            ],
+            [
+              62720,
+              62976
+            ],
+            [
+              64768,
+              65024
+            ],
+            [
+              66816,
+              67072
+            ],
+            [
+              68864,
+              69120
+            ],
+            [
+              70912,
+              71168
+            ],
+            [
+              72960,
+              73216
+            ],
+            [
+              75008,
+              75264
+            ],
+            [
+              77056,
+              77312
+            ],
+            [
+              79104,
+              79360
+            ],
+            [
+              81152,
+              81408
+            ],
+            [
+              83200,
+              83456
+            ],
+            [
+              85248,
+              85504
+            ],
+            [
+              87296,
+              87552
+            ],
+            [
+              89344,
+              89600
+            ],
+            [
+              91392,
+              91648
+            ],
+            [
+              93440,
+              93696
+            ],
+            [
+              95488,
+              95744
+            ],
+            [
+              97536,
+              97792
+            ],
+            [
+              99584,
+              99840
+            ],
+            [
+              101632,
+              101888
+            ],
+            [
+              103680,
+              103936
+            ],
+            [
+              105728,
+              105984
+            ],
+            [
+              107776,
+              108032
+            ],
+            [
+              109824,
+              110080
+            ],
+            [
+              111872,
+              112128
+            ],
+            [
+              113920,
+              114176
+            ],
+            [
+              115968,
+              116224
+            ],
+            [
+              118016,
+              118272
+            ],
+            [
+              120064,
+              120320
+            ],
+            [
+              122112,
+              122368
+            ],
+            [
+              124160,
+              124416
+            ],
+            [
+              126208,
+              126464
+            ],
+            [
+              128256,
+              128512
+            ],
+            [
+              130304,
+              130560
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v384_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v320_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v384_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v320_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v384_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v384_pv_read",
+            "h0_v384_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v384_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v384_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              1536,
+              1792
+            ],
+            [
+              3584,
+              3840
+            ],
+            [
+              5632,
+              5888
+            ],
+            [
+              7680,
+              7936
+            ],
+            [
+              9728,
+              9984
+            ],
+            [
+              11776,
+              12032
+            ],
+            [
+              13824,
+              14080
+            ],
+            [
+              15872,
+              16128
+            ],
+            [
+              17920,
+              18176
+            ],
+            [
+              19968,
+              20224
+            ],
+            [
+              22016,
+              22272
+            ],
+            [
+              24064,
+              24320
+            ],
+            [
+              26112,
+              26368
+            ],
+            [
+              28160,
+              28416
+            ],
+            [
+              30208,
+              30464
+            ],
+            [
+              32256,
+              32512
+            ],
+            [
+              34304,
+              34560
+            ],
+            [
+              36352,
+              36608
+            ],
+            [
+              38400,
+              38656
+            ],
+            [
+              40448,
+              40704
+            ],
+            [
+              42496,
+              42752
+            ],
+            [
+              44544,
+              44800
+            ],
+            [
+              46592,
+              46848
+            ],
+            [
+              48640,
+              48896
+            ],
+            [
+              50688,
+              50944
+            ],
+            [
+              52736,
+              52992
+            ],
+            [
+              54784,
+              55040
+            ],
+            [
+              56832,
+              57088
+            ],
+            [
+              58880,
+              59136
+            ],
+            [
+              60928,
+              61184
+            ],
+            [
+              62976,
+              63232
+            ],
+            [
+              65024,
+              65280
+            ],
+            [
+              67072,
+              67328
+            ],
+            [
+              69120,
+              69376
+            ],
+            [
+              71168,
+              71424
+            ],
+            [
+              73216,
+              73472
+            ],
+            [
+              75264,
+              75520
+            ],
+            [
+              77312,
+              77568
+            ],
+            [
+              79360,
+              79616
+            ],
+            [
+              81408,
+              81664
+            ],
+            [
+              83456,
+              83712
+            ],
+            [
+              85504,
+              85760
+            ],
+            [
+              87552,
+              87808
+            ],
+            [
+              89600,
+              89856
+            ],
+            [
+              91648,
+              91904
+            ],
+            [
+              93696,
+              93952
+            ],
+            [
+              95744,
+              96000
+            ],
+            [
+              97792,
+              98048
+            ],
+            [
+              99840,
+              100096
+            ],
+            [
+              101888,
+              102144
+            ],
+            [
+              103936,
+              104192
+            ],
+            [
+              105984,
+              106240
+            ],
+            [
+              108032,
+              108288
+            ],
+            [
+              110080,
+              110336
+            ],
+            [
+              112128,
+              112384
+            ],
+            [
+              114176,
+              114432
+            ],
+            [
+              116224,
+              116480
+            ],
+            [
+              118272,
+              118528
+            ],
+            [
+              120320,
+              120576
+            ],
+            [
+              122368,
+              122624
+            ],
+            [
+              124416,
+              124672
+            ],
+            [
+              126464,
+              126720
+            ],
+            [
+              128512,
+              128768
+            ],
+            [
+              130560,
+              130816
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "h0_v448_pv_read",
+          "kind": "port",
+          "depends": [
+            "h0_prob_write",
+            "h0_v384_pv"
+          ],
+          "port": "TSM",
+          "bytes": 32768
+        },
+        {
+          "id": "h0_v448_clear",
+          "kind": "vector",
+          "depends": [
+            "h0_prob_write",
+            "h0_v384_pv"
+          ],
+          "op": "fill",
+          "dtype": "float32",
+          "elements": 4096
+        },
+        {
+          "id": "h0_v448_pv",
+          "kind": "cube",
+          "depends": [
+            "h0_v448_pv_read",
+            "h0_v448_clear"
+          ],
+          "dtype": "float16",
+          "mnk": [
+            64,
+            64,
+            128
+          ]
+        },
+        {
+          "id": "h0_v448_store",
+          "kind": "memory",
+          "depends": [
+            "h0_v448_pv"
+          ],
+          "allocation": "O",
+          "access": "write",
+          "path": "kvd",
+          "ranges": [
+            [
+              1792,
+              2048
+            ],
+            [
+              3840,
+              4096
+            ],
+            [
+              5888,
+              6144
+            ],
+            [
+              7936,
+              8192
+            ],
+            [
+              9984,
+              10240
+            ],
+            [
+              12032,
+              12288
+            ],
+            [
+              14080,
+              14336
+            ],
+            [
+              16128,
+              16384
+            ],
+            [
+              18176,
+              18432
+            ],
+            [
+              20224,
+              20480
+            ],
+            [
+              22272,
+              22528
+            ],
+            [
+              24320,
+              24576
+            ],
+            [
+              26368,
+              26624
+            ],
+            [
+              28416,
+              28672
+            ],
+            [
+              30464,
+              30720
+            ],
+            [
+              32512,
+              32768
+            ],
+            [
+              34560,
+              34816
+            ],
+            [
+              36608,
+              36864
+            ],
+            [
+              38656,
+              38912
+            ],
+            [
+              40704,
+              40960
+            ],
+            [
+              42752,
+              43008
+            ],
+            [
+              44800,
+              45056
+            ],
+            [
+              46848,
+              47104
+            ],
+            [
+              48896,
+              49152
+            ],
+            [
+              50944,
+              51200
+            ],
+            [
+              52992,
+              53248
+            ],
+            [
+              55040,
+              55296
+            ],
+            [
+              57088,
+              57344
+            ],
+            [
+              59136,
+              59392
+            ],
+            [
+              61184,
+              61440
+            ],
+            [
+              63232,
+              63488
+            ],
+            [
+              65280,
+              65536
+            ],
+            [
+              67328,
+              67584
+            ],
+            [
+              69376,
+              69632
+            ],
+            [
+              71424,
+              71680
+            ],
+            [
+              73472,
+              73728
+            ],
+            [
+              75520,
+              75776
+            ],
+            [
+              77568,
+              77824
+            ],
+            [
+              79616,
+              79872
+            ],
+            [
+              81664,
+              81920
+            ],
+            [
+              83712,
+              83968
+            ],
+            [
+              85760,
+              86016
+            ],
+            [
+              87808,
+              88064
+            ],
+            [
+              89856,
+              90112
+            ],
+            [
+              91904,
+              92160
+            ],
+            [
+              93952,
+              94208
+            ],
+            [
+              96000,
+              96256
+            ],
+            [
+              98048,
+              98304
+            ],
+            [
+              100096,
+              100352
+            ],
+            [
+              102144,
+              102400
+            ],
+            [
+              104192,
+              104448
+            ],
+            [
+              106240,
+              106496
+            ],
+            [
+              108288,
+              108544
+            ],
+            [
+              110336,
+              110592
+            ],
+            [
+              112384,
+              112640
+            ],
+            [
+              114432,
+              114688
+            ],
+            [
+              116480,
+              116736
+            ],
+            [
+              118528,
+              118784
+            ],
+            [
+              120576,
+              120832
+            ],
+            [
+              122624,
+              122880
+            ],
+            [
+              124672,
+              124928
+            ],
+            [
+              126720,
+              126976
+            ],
+            [
+              128768,
+              129024
+            ],
+            [
+              130816,
+              131072
+            ]
+          ],
+          "shift": [
+            131072,
+            131072,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "evidence": "QK, complete row reductions, FP16 probability, PV; disjoint head output ownership"
+    }
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "iterations": 1,
+      "window": 1,
+      "boundary_reason": "All outputs complete",
+      "regions": [
+        {
+          "id": "attention",
+          "template": "attention",
+          "reads": [
+            "Q",
+            "KV"
+          ],
+          "writes": [
+            "O"
+          ],
+          "depends": []
+        }
+      ]
+    }
+  ]
+}

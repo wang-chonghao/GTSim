@@ -1,0 +1,62 @@
+{
+  "parameters": {
+    "bm": 128,
+    "bk": 32,
+    "q_slots": 4,
+    "bv": 128,
+    "out_slots": 2,
+    "early_v": false,
+    "ordered_pv": true,
+    "kv_stream": true,
+    "k_slots": 4,
+    "v_slots": 2
+  },
+  "audit": {
+    "cube_flops": 4294967296,
+    "output_bytes": 33554432,
+    "requested_read_bytes": {
+      "Q": 16777216,
+      "K": 16777216,
+      "V": 16777216
+    },
+    "unique_output_coverage": true
+  },
+  "cta": {
+    "warps": 8,
+    "register_bytes": 233472,
+    "tsm_bytes": 98304,
+    "source": "Explicit Q/P and K/V lifetime overlays; bounded output register ring"
+  },
+  "grid": [
+    128,
+    1,
+    1
+  ],
+  "residency": 2,
+  "profile_sha256": "83caa0beaf5d0f5e3435e3d9e7b55d017cfd5f29a330749703543d1f0d6bbfa8",
+  "dsl_sha256": "a0d312902e6e0f137fa91400aebee76303d349503155aeeaf720949ec518a0bc",
+  "revision": "d92c950026b5032e9682b9cd3c40f087ad849b0f",
+  "source_hashes": {
+    "tests\\cases\\microarchitecture\\mqa_attention\\run.py": "1f7ecc40604cc37f8526f20c2ba837ebf83c7b1cbc2cdf991d2c2f2d7c86d971",
+    "scripts\\gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+    "scripts\\gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+    "scripts\\gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+    "scripts\\gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+    "scripts\\gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+    "scripts\\gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+    "scripts\\gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+    "scripts\\gtsim_region_memory.py": "8958265d4af5f8625b1e81dbd2af98f577bfa610b224434dbe34be46443a004f",
+    "scripts\\gtsim_region_model.py": "c801bf9b4e18bc6792f6c0ceb9e0f1f53bb4c0c4eb8b1c864a45da8eae3cefe2",
+    "scripts\\gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+    "scripts\\gtsim_region_parameters.py": "76425e68fc7a8204bfc55af4701ab02a9dca4efcc179b0268f3af6554a2bab7a",
+    "scripts\\gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+    "scripts\\gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+    "scripts\\gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+    "scripts\\gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+    "scripts\\gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+    "scripts\\gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01"
+  },
+  "microseconds": 44.91707786181177,
+  "host_seconds": 8.48031449993141,
+  "cube_busy": 0.23022393008530345
+}

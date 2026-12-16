@@ -1,0 +1,56 @@
+# from tvm.script import ir as I
+# from tvm.script import tirx as T
+
+@I.ir_module
+class Module:
+    @T.prim_func
+    def kernel_kernel(A: T.handle("bfloat16", "global"), B: T.handle("bfloat16", "global"), C: T.handle("float32", "global")):
+        T.func_attr({"calling_conv": 2, "dyn_shared_memory_buf": 131072, "target": T.target({"arch": "ppu_15", "keys": ["ppu", "gpu"], "kind": "ppu", "max_num_threads": 1024, "tag": "", "thread_warp_size": 32}), "thread_extent": {"blockIdx.x": 16, "blockIdx.y": 16, "threadIdx.x": 512, "threadIdx.y": 1, "threadIdx.z": 1}, "tirx.is_global_func": T.bool(True), "tirx.kernel_launch_params": ["blockIdx.x", "blockIdx.y", "threadIdx.x", "threadIdx.y", "threadIdx.z", "tirx.use_dyn_shared_memory"], "tirx.noalias": True, "tl.non_restrict_params": [], "tl.readonly_param_indices": [0, 1], "tl.smem_alignment_map": {"a": 128, "b": 128}})
+        C_1 = T.decl_buffer((16777216,), data=C)
+        bx = T.launch_thread("blockIdx.x", 16)
+        buf_dyn_shmem = T.alloc_buffer((131072,), "uint8", scope="shared.dyn")
+        a: T.handle("bfloat16", "shared.dyn") = T.handle_add_byte_offset(buf_dyn_shmem.data, 0)
+        b: T.handle("bfloat16", "shared.dyn") = T.handle_add_byte_offset(buf_dyn_shmem.data, 65536)
+        c = T.alloc_buffer((128,), scope="local")
+        by = T.launch_thread("blockIdx.y", 16)
+        thread_binding = T.launch_thread("threadIdx.x", 512)
+        ty = T.launch_thread("threadIdx.y", 1)
+        tz = T.launch_thread("threadIdx.z", 1)
+        c_1 = T.decl_buffer((128,), data=c.data, scope="local")
+        c_2 = T.decl_buffer((128,), data=c.data, scope="local")
+        for i in T.unroll(32):
+            c_2[i * 4:i * 4 + 4] = T.Broadcast(T.float32(0.0), 4)
+        T.ppu_aiu_load(T.tvm_access_ptr(T.type_annotation("bfloat16"), a, T.ppu_to_uniform_b32(thread_binding) // 32 * 1024, 1024, 2), A, 8192, 4096, 128, 16, 8192, 0, by * 256 + T.ppu_to_uniform_b32(thread_binding) // 32 * 16, 0, 1, 128, no_implicit_async_commit_wait=1)
+        T.ppu_aiu_load(T.tvm_access_ptr(T.type_annotation("bfloat16"), b, T.ppu_to_uniform_b32(thread_binding) % 128 // 32 * 4096 + T.ppu_to_uniform_b32(thread_binding) // 128 * 1024, 1024, 2), B, 8192, 4096, 128, 16, 8192, bx * 512 + T.ppu_to_uniform_b32(thread_binding) % 128 // 32 * 128, T.ppu_to_uniform_b32(thread_binding) // 128 * 16, 0, 1, 128, no_implicit_async_commit_wait=1)
+        T.ptx_commit_group()
+        for ki in T.serial(63, annotations={"tl_pipelined_num_stages": 2}):
+            T.tvm_storage_sync("shared.dyn")
+            T.ppu_aiu_load(T.tvm_access_ptr(T.type_annotation("bfloat16"), a, (ki + 1) % 2 * 16384 + T.ppu_to_uniform_b32(thread_binding) // 32 * 1024, 1024, 2), A, 8192, 4096, 128, 16, 8192, ki * 128 + 128, by * 256 + T.ppu_to_uniform_b32(thread_binding) // 32 * 16, 0, 1, 128, no_implicit_async_commit_wait=1)
+            T.ppu_aiu_load(T.tvm_access_ptr(T.type_annotation("bfloat16"), b, (ki + 1) % 2 * 16384 + T.ppu_to_uniform_b32(thread_binding) % 128 // 32 * 4096 + T.ppu_to_uniform_b32(thread_binding) // 128 * 1024, 1024, 2), B, 8192, 4096, 128, 16, 8192, bx * 512 + T.ppu_to_uniform_b32(thread_binding) % 128 // 32 * 128, ki * 64 + T.ppu_to_uniform_b32(thread_binding) // 128 * 16 + 64, 0, 1, 128, no_implicit_async_commit_wait=1)
+            T.ptx_commit_group()
+            T.ptx_wait_group(1)
+            T.tvm_storage_sync("shared")
+            T.attr(0, "lexical_alloc_scope", 1)
+            A_local = T.alloc_buffer((32,), "bfloat16", scope="local")
+            B_local = T.alloc_buffer((32,), "bfloat16", scope="local")
+            for ki_1 in range(4):
+                for i in range(4):
+                    T.tix_ldmatrix_swzl(T.bool(False), 4, T.tvm_access_ptr(T.type_annotation("bfloat16"), a, ki % 2 * 16384 + T.ppu_to_uniform_b32(thread_binding) % 128 // 32 * 4096 + i * 1024 + ki_1 * 16, 8, 1), T.tvm_access_ptr(T.type_annotation("bfloat16"), A_local.data, i * 8, 8, 2), 0, T.bool(False))
+                for i in range(4):
+                    T.tix_ldmatrix_swzl(T.bool(True), 4, T.tvm_access_ptr(T.type_annotation("bfloat16"), b, ki % 2 * 16384 + T.ppu_to_uniform_b32(thread_binding) // 128 * 4096 + ki_1 * 1024 + i * 16, 8, 1), T.tvm_access_ptr(T.type_annotation("bfloat16"), B_local.data, i * 8, 8, 2), 0, T.bool(False))
+                for i, j in T.grid(4, 4):
+                    T.ptx_mma("float32", "m16n16k16", "row", "col", "bf16", "bf16", "fp32", A_local.data, i * 8, B_local.data, j * 8, c.data, i * 32 + j * 8, T.bool(False))
+        T.ptx_wait_group(0)
+        T.tvm_storage_sync("shared")
+        with T.attr(0, "lexical_alloc_scope", 1):
+            A_local = T.alloc_buffer((32,), "bfloat16", scope="local")
+            B_local = T.alloc_buffer((32,), "bfloat16", scope="local")
+            for ki in range(4):
+                for i in range(4):
+                    T.tix_ldmatrix_swzl(T.bool(False), 4, T.tvm_access_ptr(T.type_annotation("bfloat16"), a, T.ppu_to_uniform_b32(thread_binding) % 128 // 32 * 4096 + i * 1024 + ki * 16 + 16384, 8, 1), T.tvm_access_ptr(T.type_annotation("bfloat16"), A_local.data, i * 8, 8, 2), 0, T.bool(False))
+                for i in range(4):
+                    T.tix_ldmatrix_swzl(T.bool(True), 4, T.tvm_access_ptr(T.type_annotation("bfloat16"), b, T.ppu_to_uniform_b32(thread_binding) // 128 * 4096 + ki * 1024 + i * 16 + 16384, 8, 1), T.tvm_access_ptr(T.type_annotation("bfloat16"), B_local.data, i * 8, 8, 2), 0, T.bool(False))
+                for i, j in T.grid(4, 4):
+                    T.ptx_mma("float32", "m16n16k16", "row", "col", "bf16", "bf16", "fp32", A_local.data, i * 8, B_local.data, j * 8, c.data, i * 32 + j * 8, T.bool(False))
+        for i in T.unroll(64):
+            C_1[by * 1048576 + thread_binding % 128 // 32 * 262144 + i // 16 * 65536 + i % 2 * 32768 + thread_binding % 32 // 4 * 4096 + bx * 256 + thread_binding // 128 * 64 + i % 16 // 2 * 8 + thread_binding % 4 * 2:by * 1048576 + thread_binding % 128 // 32 * 262144 + i // 16 * 65536 + i % 2 * 32768 + thread_binding % 32 // 4 * 4096 + bx * 256 + thread_binding // 128 * 64 + i % 16 // 2 * 8 + thread_binding % 4 * 2 + 2] = c_1[i * 2:i * 2 + 2]

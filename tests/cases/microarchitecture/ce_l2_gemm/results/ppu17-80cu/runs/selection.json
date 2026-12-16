@@ -1,0 +1,244 @@
+{
+  "profile": "configs\\ppu17\\device.cfg",
+  "default_l2_kib": 1536,
+  "winner": {
+    "candidate": {
+      "name": "k32-s4r4",
+      "tile": [
+        256,
+        256,
+        32
+      ],
+      "stages": 4,
+      "register_stages": 4
+    },
+    "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k32-s4r4",
+    "record": {
+      "l2_kib": 1536,
+      "l2_enabled": true,
+      "microseconds": 359.1677243915576,
+      "cube_utilization": 0.44914777598311534,
+      "l2_read_hit_rate": 0.28619384765625,
+      "llc_read_bytes": 766443520,
+      "hbm_read_bytes": 675020800,
+      "host_seconds": 153.09408049998456,
+      "actual_placement_verified": true
+    },
+    "input_sha256": "18cac5bbbbaa582381b71fc060fc50712f62e8f184cea6637ea8699976fd8c48",
+    "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+  },
+  "tuning": [
+    {
+      "candidate": {
+        "name": "carry-ppu15-k16-s8r8",
+        "tile": [
+          256,
+          256,
+          16
+        ],
+        "stages": 8,
+        "register_stages": 8
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\carry-ppu15-k16-s8r8",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 367.8370218327623,
+        "cube_utilization": 0.43856212137539746,
+        "l2_read_hit_rate": 0.2578125,
+        "llc_read_bytes": 796917760,
+        "hbm_read_bytes": 675184640,
+        "host_seconds": 357.229731600004,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "8849c4281cf9ff67c05fa7051cb5f7c940a66cc2a4426115e658696d23717343",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k32-s4r4",
+        "tile": [
+          256,
+          256,
+          32
+        ],
+        "stages": 4,
+        "register_stages": 4
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k32-s4r4",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 359.1677243915576,
+        "cube_utilization": 0.44914777598311534,
+        "l2_read_hit_rate": 0.28619384765625,
+        "llc_read_bytes": 766443520,
+        "hbm_read_bytes": 675020800,
+        "host_seconds": 153.09408049998456,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "18cac5bbbbaa582381b71fc060fc50712f62e8f184cea6637ea8699976fd8c48",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k64-s2r2",
+        "tile": [
+          256,
+          256,
+          64
+        ],
+        "stages": 2,
+        "register_stages": 2
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k64-s2r2",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 365.3240835282037,
+        "cube_utilization": 0.44157883886932536,
+        "l2_read_hit_rate": 0.29052734375,
+        "llc_read_bytes": 761790464,
+        "hbm_read_bytes": 675020800,
+        "host_seconds": 78.8566267999995,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "3e5e13ca3ec10bba5680a7c4912c122fb51596033d1b644697c925f872bd1993",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k64-s4r2",
+        "tile": [
+          256,
+          256,
+          64
+        ],
+        "stages": 4,
+        "register_stages": 2
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k64-s4r2",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 402.2253405889233,
+        "cube_utilization": 0.401067183830802,
+        "l2_read_hit_rate": 0.1837158203125,
+        "llc_read_bytes": 876478464,
+        "hbm_read_bytes": 678952960,
+        "host_seconds": 84.32319320001989,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "2e3683958609c846fbeca0a46721ee93536339018daab3a75422362e4464c7a0",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k128-s2r1",
+        "tile": [
+          256,
+          256,
+          128
+        ],
+        "stages": 2,
+        "register_stages": 1
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k128-s2r1",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 397.48885975247356,
+        "cube_utilization": 0.4058463040092301,
+        "l2_read_hit_rate": 0.287109375,
+        "llc_read_bytes": 765460480,
+        "hbm_read_bytes": 678952960,
+        "host_seconds": 45.08417250000639,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "6514128de633fd04195281dddf137730817782c2a9c2752363b3d877f0f15c9b",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k64-s4r1",
+        "tile": [
+          256,
+          256,
+          64
+        ],
+        "stages": 4,
+        "register_stages": 1
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k64-s4r1",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 419.46011993162324,
+        "cube_utilization": 0.3845881335314582,
+        "l2_read_hit_rate": 0.2535400390625,
+        "llc_read_bytes": 801505280,
+        "hbm_read_bytes": 678428672,
+        "host_seconds": 79.70383549999679,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "18869a290fdc4ba38f683db1884abd9950376fa515d764234ae8db2abe363424",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k32-s4r2-ordered",
+        "tile": [
+          256,
+          256,
+          32
+        ],
+        "stages": 4,
+        "register_stages": 2,
+        "ordered_reads": true
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k32-s4r2-ordered",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 368.6137061384107,
+        "cube_utilization": 0.43763805286939284,
+        "l2_read_hit_rate": 0.25872802734375,
+        "llc_read_bytes": 795934720,
+        "hbm_read_bytes": 675020800,
+        "host_seconds": 156.27844369999366,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "2534e755e8bff0e18cf4c3d0dac57a881185343a66679abd63d14554cb6d4d55",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    },
+    {
+      "candidate": {
+        "name": "k32-s4r4-grouped",
+        "tile": [
+          256,
+          256,
+          32
+        ],
+        "stages": 4,
+        "register_stages": 4,
+        "cta_order": "grouped-2x2"
+      },
+      "directory": "build\\ce-l2-ppu17-80cu\\tuning\\k32-s4r4-grouped",
+      "record": {
+        "l2_kib": 1536,
+        "l2_enabled": true,
+        "microseconds": 370.77315381262105,
+        "cube_utilization": 0.43508917233233985,
+        "l2_read_hit_rate": 0.26416015625,
+        "llc_read_bytes": 790102016,
+        "hbm_read_bytes": 669253632,
+        "host_seconds": 208.31376789999194,
+        "actual_placement_verified": true
+      },
+      "input_sha256": "18cac5bbbbaa582381b71fc060fc50712f62e8f184cea6637ea8699976fd8c48",
+      "profile_sha256": "bf4341f0edb3b970a4e00f84b2037e5ad85b887983119962107de910aad79f51"
+    }
+  ],
+  "scope": "Measured minimum among these complete exact-divisor tile candidates; not a global optimality proof",
+  "tuning_wall_seconds": 455.3141207000008
+}

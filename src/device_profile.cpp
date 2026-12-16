@@ -583,6 +583,8 @@ SimulatorConfig load_device_profile(DeviceArch arch) {
                 throw std::invalid_argument("invalid effective dependency calibration: " + key);
         }
         // Tile exploration metadata does not change discrete warp costs.
+        if (s.contains("matrix_tsm_read_bytes_per_cycle")) s.count("matrix_tsm_read_bytes_per_cycle");
+        if (s.contains("matrix_tsm_read_source")) s.take("matrix_tsm_read_source");
         for (const auto& key : s.keys_with_prefix("tile_peak.cube.")) {
             std::istringstream input(s.take(key));
             double peak = 0;

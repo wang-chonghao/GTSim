@@ -1,5 +1,8 @@
 # tuning_tile_1203 工具索引
 
+新候选的编译验收先读[编译器辅助校验](compiler-validation.md)。本索引主要覆盖旧实验入口，成功回放不自动证明与PASM对齐。
+当前配对GEMM示例是仓根 `tests/cases/microarchitecture/ce_l2_gemm/aligned_native.py`、`audit_aligned_native.py` 和 `NATIVE_ALIGNMENT.md`；其汇编解析限定已审计的GEMM结构，不作为通用算子解析器。
+
 以仓库根目录为工作目录，先阅读各脚本的参数解析及相邻 README。目录迁移后的真实入口位于 tuning_tile_1203。脚本中的旧 tuning 路径可能需要显式适配到输出目录。
 
 | 类别 | 入口 | 使用条件与回执 |

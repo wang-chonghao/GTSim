@@ -49,11 +49,11 @@ def compile_domain(bounds):
     return dict(leaf=True,sha256=digest(path))
 
 
-def prepare(args,bundle,inputs,profile):
+def prepare(args,bundle,inputs,profile,evidence):
     from gtsim_region_family import family_document
     # The root is still attempted with the stock compiler. This reason labels
     # the host execution path; it does not force any partition or CTA split.
-    doc=family_document(bundle,inputs,None,profile,'parallel exact launch-domain preparation')
+    doc=family_document(bundle,inputs,None,profile,'parallel exact launch-domain preparation',evidence=evidence)
     target=args.folder/'prepared-family';target.mkdir(exist_ok=True)
     tree={};bounds=tuple((0,n) for n in doc['grid'])
     leaves={};start=time.monotonic()
@@ -76,6 +76,7 @@ def prepare(args,bundle,inputs,profile):
                         node['children'][side]={}
                         pending[pool.submit(compile_domain,child)]=(child,node['children'][side])
     manifest=dict(schema='gtsim.host-prepared-family.v1',document=doc,tree=tree,leaves=leaves,
+                  copy_cache_key=args.copy_cache_key,
                   bundle_sha256=bundle['bundle_sha256'],inputs_sha256=digest(args.folder/'tile_inputs.json'),
                   profile_sha256=profile.sha256,prepare_seconds=time.monotonic()-start,
                   implementation_sha256={p.name:digest(p) for p in (args.gtsim_root/'scripts').glob('*.py')},
@@ -102,11 +103,13 @@ def run(args,manifest,profile):
         if digest(path)!=manifest['leaves'][name(bounds)]:
             raise ValueError('prepared leaf content changed')
         raw=json.loads(gzip.decompress(path.read_bytes()))
+        if raw['analysis']['copy_calibration']['cache_key']!=manifest['copy_cache_key']:
+            raise ValueError('prepared leaf copy evidence mismatch')
         result=Program(raw,self.profile)
         self.cache[key]=result
         if len(self.cache)>self.CACHE_SIZE:self.cache.popitem(last=False)
         return result
-    def compiled(bundle,p,inputs=None,kernel=None):
+    def compiled(bundle,p,inputs=None,kernel=None,**options):
         if bundle['bundle_sha256']!=manifest['bundle_sha256'] or p.sha256!=manifest['profile_sha256']:
             raise ValueError('prepared family source/profile mismatch')
         return manifest['document']
@@ -116,6 +119,8 @@ def run(args,manifest,profile):
               '--model','basic','--profile',str(profile.path),'--inputs',str(args.folder/'tile_inputs.json'),
               '--report',str(args.folder/'report.json'),'--trace',str(args.folder/'trace.jsonl'),
               '--trace-cta','0','--progress',str(args.folder/'progress.json')]
+    from gtsim_copy_waits import precision_flags
+    sys.argv+=precision_flags(args)
     if args.cache_library:
         sys.argv+=['--cache-library',str(args.cache_library)]
     try:
@@ -127,7 +132,10 @@ def run(args,manifest,profile):
 
 def main():
     command=[sys.executable,*sys.argv]
+    sys.path.insert(0,str(Path(__file__).resolve().parents[4]/'scripts'))
+    from gtsim_copy_waits import precision_arguments
     p=argparse.ArgumentParser(description=__doc__)
+    precision_arguments(p)
     p.add_argument('folder',type=Path)
     p.add_argument('--gtsim-root',type=Path,required=True)
     p.add_argument('--workers',type=int,default=4)
@@ -142,15 +150,23 @@ def main():
     profile=Profile(args.profile.resolve() if args.profile else default_profile(),model='basic')
     bundle=json.loads((args.folder/'bundle.json').read_text());inputs=json.loads((args.folder/'tile_inputs.json').read_text())
     start=time.monotonic()
+    from gtsim_copy_waits import read_evidence
+    from gtsim_region_tile import BundleCompiler
+    evidence=read_evidence(bundle['bundle_sha256'],args.dsl_precision,args.pasm_file,args.pasm_receipt)
+    key=BundleCompiler(bundle,profile,inputs,evidence=evidence).metadata['cache_key']
     if args.reuse:
         manifest=json.loads((args.folder/'prepared-family/manifest.json').read_text())
         actual={p.name:digest(p) for p in (args.gtsim_root/'scripts').glob('*.py')}
         if (actual!=manifest['implementation_sha256'] or profile.sha256!=manifest['profile_sha256']
                 or digest(args.folder/'tile_inputs.json')!=manifest['inputs_sha256']
+                or manifest.get('copy_cache_key')!=key or manifest['document'].get('copy_evidence')!=evidence
+                or manifest['document']['source']!=bundle or manifest['document']['inputs']!=inputs
+                or manifest.get('helper_sha256')!=digest(Path(__file__))
                 or bundle['bundle_sha256']!=manifest['bundle_sha256']):
             raise ValueError('prepared family provenance mismatch')
     else:
-        manifest=prepare(args,bundle,inputs,profile)
+        args.copy_cache_key=key
+        manifest=prepare(args,bundle,inputs,profile,evidence)
     run(args,manifest,profile)
     report=json.loads((args.folder/'report.json').read_text())
     report['host']['prepare_seconds']=manifest['prepare_seconds']

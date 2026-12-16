@@ -12,6 +12,18 @@ import deepseek_v41 as bench
 
 
 class SourceContract(unittest.TestCase):
+    def test_repeat_scan_reuses_one_launch(self):
+        import argparse
+        args = argparse.Namespace(repeat_scan=[1,4,16], repeat=50)
+        kernel = object()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bench, "measure") as mock:
+            root = Path(tmp)
+            bench.measure_windows(args, kernel, None, root, dict(case="test"), None)
+            self.assertEqual([c.args[0].repeat for c in mock.call_args_list],args.repeat_scan)
+            self.assertTrue(all(c.args[1] is kernel and c.args[3].is_dir() for c in mock.call_args_list))
+            self.assertEqual(args.repeat,50)
+            self.assertEqual(json.loads((root/"result.json").read_bytes())["status"],"repeat_scan_complete")
+
     def test_pinned_source_and_complete_kernel_inventory(self):
         source = bench.check_source()
         self.assertTrue(source["files_unmodified"])

@@ -13,8 +13,12 @@ tests/cases/
     sparse_window/  sparse_compressed/  sparse_dynamic/  ...
   ppu_benchmark/                内网补测关联的 AIU 开/关历史 fixture
     aiu_on/  aiu_off/
+  microarchitecture/           手写 DSL 的控制变量实验（非官方实测）
+    ce_l2_gemm/                 普通 FP16 GEMM，固定 CTA 映射，扫描每 CE L2 容量
   _archive/                    BM 资料、旧版本、排查记录和原始来源证据
 ```
+
+微架构实验入口与参数说明见 [CE L2 GEMM](microarchitecture/ce_l2_gemm/README.md)。它直接生成 tile DSL，不经过 TileLang 编译。
 
 每个用例的结构统一为：
 

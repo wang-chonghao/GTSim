@@ -1,0 +1,319 @@
+{
+  "shape": [
+    4096,
+    4096,
+    4096
+  ],
+  "tile": [
+    128,
+    128,
+    32
+  ],
+  "input_sha256": "be271a0ac8be93ecc3b15de70e4160f2e98289370eaa94672a91dba9f89b0c50",
+  "source_commit": "d92c950026b5032e9682b9cd3c40f087ad849b0f",
+  "source_sha256": {
+    "tests/cases/microarchitecture/ce_l2_gemm/run.py": "5658be1d00d94d1ed2815bbddb436395ee7fa330e07cc4388b01beb7c9338ffc",
+    "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+    "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+    "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+    "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+    "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+    "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+    "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+    "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+    "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+    "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+    "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+    "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+    "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+    "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+    "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+    "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+    "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+    "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+  },
+  "placement": "CTA ID modulo CU count; independent FIFO per CU",
+  "accounting": {
+    "ctas": 1024,
+    "regions": 264192,
+    "work": {
+      "useful_elements": 16777216,
+      "executed_elements": 16777216,
+      "useful_flops": 137438953472,
+      "executed_flops": 137438953472,
+      "requested_bytes:read": 2147483648,
+      "logical_bytes:read": 2147483648,
+      "bytes:TSM": 4294967296,
+      "fragments": 16777216,
+      "requested_bytes:write": 67108864,
+      "logical_bytes:write": 67108864
+    },
+    "physical_service_cycles": {
+      "cu:SIMD": 131072.0,
+      "cu:TSM": 33554432.0,
+      "cu:CUBE": 16777216.0
+    },
+    "resident_ctas_per_cu": 6,
+    "register_budget": {
+      "source": "explicit",
+      "requested_bytes": 81920,
+      "charged_bytes": 81920,
+      "capacity_bytes": 524288,
+      "capped": false,
+      "spill_modeled": false
+    },
+    "dependency_calibrations": {},
+    "templates": 6,
+    "operation_templates": 12,
+    "cost_sources": [
+      "cost.fill.*.*.0: uncalibrated_legacy_fallback",
+      "device.cfg explicit service; no cache lookup",
+      "effective-byte cache hierarchy",
+      "tile_peak.cube.float16.float32: user_fp16_peak"
+    ]
+  },
+  "base_profile_sha256": "83caa0beaf5d0f5e3435e3d9e7b55d017cfd5f29a330749703543d1f0d6bbfa8",
+  "model": "basic",
+  "records": [
+    {
+      "l2_kib": 128,
+      "microseconds": 824.7001503261322,
+      "cube_utilization": 0.4012507552648603,
+      "l2_read_hit_rate": 0.042430877685546875,
+      "llc_read_bytes": 2056364032,
+      "hbm_read_bytes": 332029952,
+      "host_seconds": 1563.7187211448327,
+      "actual_placement_verified": true
+    },
+    {
+      "l2_kib": 256,
+      "microseconds": 829.8349830892039,
+      "cube_utilization": 0.398767905582299,
+      "l2_read_hit_rate": 0.05657958984375,
+      "llc_read_bytes": 2025979904,
+      "hbm_read_bytes": 302899200,
+      "host_seconds": 1733.5551937778946,
+      "actual_placement_verified": true
+    },
+    {
+      "l2_kib": 512,
+      "microseconds": 760.8825781118883,
+      "cube_utilization": 0.434904895583959,
+      "l2_read_hit_rate": 0.134735107421875,
+      "llc_read_bytes": 1858142208,
+      "hbm_read_bytes": 265052160,
+      "host_seconds": 1516.7412162791006,
+      "actual_placement_verified": true
+    },
+    {
+      "l2_kib": 1024,
+      "microseconds": 737.585645779101,
+      "cube_utilization": 0.4486415375340816,
+      "l2_read_hit_rate": 0.21895980834960938,
+      "llc_read_bytes": 1677271040,
+      "hbm_read_bytes": 256024576,
+      "host_seconds": 1067.109584437916,
+      "actual_placement_verified": true
+    },
+    {
+      "l2_kib": 1536,
+      "microseconds": 736.0793498912949,
+      "cube_utilization": 0.44955962727968624,
+      "l2_read_hit_rate": 0.2564201354980469,
+      "llc_read_bytes": 1596825600,
+      "hbm_read_bytes": 259194880,
+      "host_seconds": 1038.6008202850353,
+      "actual_placement_verified": true
+    },
+    {
+      "l2_kib": 2048,
+      "microseconds": 734.328181604334,
+      "cube_utilization": 0.4506317018399603,
+      "l2_read_hit_rate": 0.2793846130371094,
+      "llc_read_bytes": 1547509760,
+      "hbm_read_bytes": 256786432,
+      "host_seconds": 1079.7597966261674,
+      "actual_placement_verified": true
+    },
+    {
+      "l2_kib": 4096,
+      "microseconds": 733.487635438285,
+      "cube_utilization": 0.45114810693117247,
+      "l2_read_hit_rate": 0.2917366027832031,
+      "llc_read_bytes": 1520984064,
+      "hbm_read_bytes": 259096576,
+      "host_seconds": 1027.8971005599014,
+      "actual_placement_verified": true
+    }
+  ],
+  "run_provenance": [
+    {
+      "directory": "build\\ce-l2-gemm\\sweep",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "5658be1d00d94d1ed2815bbddb436395ee7fa330e07cc4388b01beb7c9338ffc",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    },
+    {
+      "directory": "build\\ce-l2-gemm\\parallel-256",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "5658be1d00d94d1ed2815bbddb436395ee7fa330e07cc4388b01beb7c9338ffc",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    },
+    {
+      "directory": "build\\ce-l2-gemm\\parallel-512",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "5658be1d00d94d1ed2815bbddb436395ee7fa330e07cc4388b01beb7c9338ffc",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    },
+    {
+      "directory": "build\\ce-l2-gemm\\parallel-1024",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "5658be1d00d94d1ed2815bbddb436395ee7fa330e07cc4388b01beb7c9338ffc",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    },
+    {
+      "directory": "build\\ce-l2-gemm\\parallel-1536",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "5658be1d00d94d1ed2815bbddb436395ee7fa330e07cc4388b01beb7c9338ffc",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    },
+    {
+      "directory": "build\\ce-l2-gemm\\standalone-2048",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "0395cbb95230eb16c791c71aabbe3d36db10d9321397ecf39b1fae0e36508811",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    },
+    {
+      "directory": "build\\ce-l2-gemm\\standalone-4096",
+      "source_sha256": {
+        "tests/cases/microarchitecture/ce_l2_gemm/run.py": "0395cbb95230eb16c791c71aabbe3d36db10d9321397ecf39b1fae0e36508811",
+        "scripts/gtsim_region.py": "7ca3ecde9b3a757a1c0b0d36ee1d9f4d66ba86dbf33c5b88815aa2434839be50",
+        "scripts/gtsim_region_admission.py": "2439849f7de4b3723e80570cf80877a83104112bc59eaad6608132dbac390fdb",
+        "scripts/gtsim_region_aggregate.py": "6322c9d848f80ab22aecf0975c3e208da321734d1edd36deac8fc9b7b166ee14",
+        "scripts/gtsim_region_audit.py": "96db722e79db1a051c5cc0704d8c12a71fd70d9efb0cbd2cc7365658d55638b4",
+        "scripts/gtsim_region_events.py": "bbb693f1d8e874341c21cf468e77c9d088b1db1e0b941a81ad835bb8c4ddd901",
+        "scripts/gtsim_region_family.py": "d6e26eeb6c5da92092f9c45576ab050c3016555302edd9edfe48aa582eae7b7b",
+        "scripts/gtsim_region_frontier.py": "1d4bf5f461e4d50339d16ea5b148ecb6e82f2a71362ef6ace06c0ead05c4bdca",
+        "scripts/gtsim_region_memory.py": "956180300b6d721511c6d72fca572f92e7e82fbfb828e9c1edda0036da4d6a7c",
+        "scripts/gtsim_region_model.py": "675636b89b90fab3acb7e76982aae20d75507330d4f67d3446a50dab187a8bd6",
+        "scripts/gtsim_region_native.py": "f2983255d501099e33091831b3ebfeee821efbc70ffd002479e5cb26e5d961f7",
+        "scripts/gtsim_region_parameters.py": "2936596bc564eb73f2f937466abd9ead149b0710c25e00cde807bbccf3a09b7a",
+        "scripts/gtsim_region_pipeline.py": "d1bf32df158386f6011ba31c4f535b4327755c58c23b56f574a83a7b79ab6661",
+        "scripts/gtsim_region_report.py": "2468d907a70f6c1a53e2d809c2ef6ff2d95c195fd68959c0180b3c94cb6c2949",
+        "scripts/gtsim_region_runtime.py": "99c1f605b04661993545ce4f1067514afde3a44bb6fd56b4a1b28122a93d60bb",
+        "scripts/gtsim_region_samples.py": "ea8b05786915dda4573267db51b23cc74f50c787f4c7082ada3da3030b5a4ac1",
+        "scripts/gtsim_region_tile.py": "7c1505daa11493538320b1ccd13bcc4ea834057c4b5f64bb9e93c42a86430cbd",
+        "scripts/gtsim_region_tir.py": "42acd3537e4206128d41910c62167948426579f8b4cb35ea04f75d1c42d31b01",
+        "src/region_cache.cpp": "d881271ea1e5b8a65f03bbac25835d63308bac982f8a7dd5c7e752ff60d0caa1"
+      }
+    }
+  ]
+}

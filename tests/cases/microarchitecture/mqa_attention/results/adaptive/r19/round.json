@@ -1,0 +1,38 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r10\\reduce_lanes_8",
+  "factor": "ordered_pv",
+  "hypothesis": "Gate the next PV operand read on prior PV completion instead of prior read completion; test final-stage service contention.",
+  "control_us": 42.509246561948075,
+  "candidates": [
+    {
+      "case": "ordered_pv_0",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r19\\ordered_pv_0",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "2",
+        "--reduce-lanes",
+        "8"
+      ],
+      "us": 43.40674658920252,
+      "residency": 2,
+      "cube_busy": 0.23823453739023642
+    }
+  ]
+}

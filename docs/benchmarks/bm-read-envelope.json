@@ -1,0 +1,5 @@
+{
+  "dram_read_sector_bytes": 16,
+  "dram_read_gbps_per_cta": 18.526520833333333,
+  "dram_read_saturation_gbps": 2190.536
+}

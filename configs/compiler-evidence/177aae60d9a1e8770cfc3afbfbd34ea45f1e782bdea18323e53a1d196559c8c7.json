@@ -1,0 +1,118 @@
+{
+  "schema": "gtsim.copy-receipt.v1",
+  "bundle_sha256": "177aae60d9a1e8770cfc3afbfbd34ea45f1e782bdea18323e53a1d196559c8c7",
+  "pasm_sha256": "6ab6e063d5203503b4b3c5badc6952474afa7d43eea5135f5cfe908884d0ae3f",
+  "tilelang": "24f5bee0a0698741f8035f768dce8c32ca0f415d",
+  "target": "ppu_15",
+  "sdk": "hgcc 2.2.0-663c22",
+  "options": "-arch=ppu_15 -hgbin -O3 -lineinfo -std=c++20 --use_fast_math --keep -DPPU_DEFAULT",
+  "source_sha256": "dd33a2320c85b9035c2e9f1dcd9dda0f8cb0f1eb7a7951a77240b4b7bbb86ceb",
+  "mapping": "One representative direct transfer per unrolled site. Path check only.",
+  "kernels": {
+    "mhc_pre_gemm_sqrsum_tilelang_kernel": {
+      "parameters": [
+        {
+          "dtype": "bfloat16",
+          "shape": [
+            2048,
+            16384
+          ]
+        },
+        {
+          "dtype": "custom[tfloat32]",
+          "shape": [
+            24,
+            16384
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            2048,
+            24
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            2048
+          ]
+        }
+      ],
+      "copies": {
+        "op2": {
+          "kind": "async",
+          "device_nodes": [
+            497
+          ],
+          "lines": [
+            225,
+            225
+          ],
+          "source_line": 38,
+          "lane_bytes": 16
+        },
+        "op4": {
+          "kind": "async",
+          "device_nodes": [
+            605
+          ],
+          "lines": [
+            399,
+            399
+          ],
+          "source_line": 43,
+          "lane_bytes": 16
+        },
+        "op6": {
+          "kind": "async",
+          "device_nodes": [
+            713
+          ],
+          "lines": [
+            637,
+            637
+          ],
+          "source_line": 48,
+          "lane_bytes": 16
+        },
+        "op8": {
+          "kind": "async",
+          "device_nodes": [
+            823
+          ],
+          "lines": [
+            782,
+            782
+          ],
+          "source_line": 53,
+          "lane_bytes": 16
+        },
+        "op12": {
+          "kind": "async",
+          "device_nodes": [
+            1062
+          ],
+          "lines": [
+            1861,
+            1861
+          ],
+          "source_line": 66,
+          "lane_bytes": 16
+        },
+        "op18": {
+          "kind": "async",
+          "device_nodes": [
+            1410
+          ],
+          "lines": [
+            3246,
+            3246
+          ],
+          "source_line": 105,
+          "lane_bytes": 16
+        }
+      }
+    }
+  }
+}

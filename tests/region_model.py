@@ -31,6 +31,16 @@ def simulate(doc, hw=None, events=None):
 
 
 class RegionTests(unittest.TestCase):
+    def test_fragment_replicas_charge_execution_but_preserve_logical_elements(self):
+        from gtsim_region_model import operation
+        hw = Profile(default_profile(), model="basic")
+        raw = dict(id="e", kind="vector", op="exp", dtype="float32", elements=64)
+        single = operation(raw, hw)
+        four = operation(dict(raw, replicas=4), hw)
+        self.assertEqual(four.work["useful_elements"], 64)
+        self.assertEqual(four.work["executed_elements"], 256)
+        self.assertEqual(four.service["cu:SFU"], 4 * single.service["cu:SFU"])
+
     def test_semantic_retirement_handles_holes_windows_lanes_and_phase_reset(self):
         phases = [
             dict(iterations=3, window=2, regions=[dict(id="a"), dict(id="b")]),
@@ -348,11 +358,55 @@ class RegionTests(unittest.TestCase):
         doc["grid"] = [2, 1, 1]
         concurrent = simulate(doc, profile(cu_count=1))
         self.assertEqual(concurrent["peak_active"]["ctas"], 2)
-        self.assertEqual(concurrent["cycles"], 32 + 31 * 16)
         serial = simulate(doc, profile(cu_count=1, max_blocks_per_cu=1))
         self.assertEqual(serial["cycles"], 540)
         separate = simulate(doc, profile(cu_count=2))
         self.assertEqual(separate["cycles"], 270)
+        self.assertLess(separate["cycles"], concurrent["cycles"])
+        self.assertLess(concurrent["cycles"], serial["cycles"])
+
+    def test_compute_exclusion_per_cu_and_result_delay(self):
+        doc = example()
+        template = doc["templates"][0]
+        matrix = dict(kind="cube", dtype="bfloat16", mnk=[16,16,16])
+        vector = dict(kind="vector", op="fma", dtype="float32", elements=128)
+        template.update(chunks=1, execution="dag", operations=[
+            dict(matrix,id="qk"), dict(matrix,id="pv"), dict(vector,id="vector"),
+            dict(vector,id="consumer",depends=["qk"])])
+        for strategy in ("components", "scan"):
+            events = []
+            Simulator(Program(doc, profile()), events.append, event_strategy=strategy).run()
+            def span(name):
+                parts = [e for e in events if e["event"]=="service" and e["stage"]=="first:"+name]
+                return min(e["cycle"] for e in parts), max(e["end"] for e in parts)
+            self.assertEqual(span("qk"), (0,1))
+            self.assertEqual(span("pv"), (1,2))
+            self.assertEqual(span("vector")[0], 0)
+            self.assertEqual(span("consumer")[0], 10)
+
+    def test_matrix_steady_and_drain_keep_one_owner(self):
+        doc = example()
+        doc["grid"] = [2,1,1]
+        matrix = dict(id="m",kind="cube",dtype="float16",mnk=[16,16,16])
+        doc["templates"][0].update(chunks=1, execution="pipeline",
+            operations=[dict(id="load",kind="port",port="MATRIX_TSM_READ",bytes=512)],
+            steady_operations=[matrix],drain_operations=[matrix])
+        for strategy in ("components", "scan"):
+            for placement in ([0,0], [0,1]):
+                events = []
+                hw = Profile(default_profile(), model="basic")
+                Simulator(Program(doc,hw), events.append, event_strategy=strategy,
+                          cta_placement=placement).run()
+                spans = []
+                for cta in range(2):
+                    parts = [e for e in events if e["event"]=="service" and e["cta"]==cta
+                             and any(k.endswith(":CUBE") for k in e["work_cycles"])]
+                    self.assertEqual({e["stage"] for e in parts}, {"steady","drain"})
+                    spans.append((min(e["cycle"] for e in parts), max(e["end"] for e in parts)))
+                if placement[0]==placement[1]:
+                    self.assertLessEqual(spans[0][1], spans[1][0])
+                else:
+                    self.assertEqual(spans[0],spans[1])
 
     def test_multi_cu_hbm_shared_budget_and_read_write_port(self):
         doc = example()

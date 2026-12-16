@@ -1,0 +1,84 @@
+{
+  "schema": "gtsim.copy-receipt.v1",
+  "bundle_sha256": "3473f5281d3f97ae9f898d3dff02433a1aa752f36bf24f5c197e9c324997f234",
+  "pasm_sha256": "85c67f591a40d9d9b4cfae6c2734f33b0549f8210820502e8b6a5965156c9435",
+  "tilelang": "cd65f13dbffffef1d72fed6620c74886cb1ab877",
+  "target": "ppu_15",
+  "sdk": "hgcc 2.2.0-663c22",
+  "options": "-O3 -std=c++20 -arch=ppu_15 -x hg -hgbin -lineinfo --keep -DPPU_DEFAULT",
+  "source_sha256": "14c02fec31355f26997d0a207d607e1296086567d757df5e130b3999f67214a0",
+  "mapping": "4096 cubed, K64 S2. AIU A/B descriptors sreg[20:27] and sreg[12:19] for prologue and next tile.",
+  "kernels": {
+    "kernel_kernel": {
+      "parameters": [
+        {
+          "dtype": "bfloat16",
+          "shape": [
+            4096,
+            4096
+          ]
+        },
+        {
+          "dtype": "bfloat16",
+          "shape": [
+            4096,
+            4096
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            4096,
+            4096
+          ]
+        }
+      ],
+      "copies": {
+        "op1": {
+          "kind": "aiu",
+          "device_nodes": [
+            244
+          ],
+          "lines": [
+            114,
+            114
+          ],
+          "source_line": 30
+        },
+        "op2": {
+          "kind": "aiu",
+          "device_nodes": [
+            306
+          ],
+          "lines": [
+            159,
+            159
+          ],
+          "source_line": 31
+        },
+        "op4": {
+          "kind": "aiu",
+          "device_nodes": [
+            382
+          ],
+          "lines": [
+            318,
+            318
+          ],
+          "source_line": 35
+        },
+        "op5": {
+          "kind": "aiu",
+          "device_nodes": [
+            455
+          ],
+          "lines": [
+            346,
+            346
+          ],
+          "source_line": 36
+        }
+      }
+    }
+  }
+}

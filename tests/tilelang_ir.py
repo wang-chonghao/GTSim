@@ -462,6 +462,10 @@ def verify_fragment_replay(sim, tmp):
     profile = tmp / "configs" / "ppu15" / "device.cfg"
     profile.parent.mkdir(parents=True)
     default = (ROOT / "configs/ppu15/device.cfg").read_text()
+    # Reference bank penalties assume a 128 B/cycle bus. Keep the fixture
+    # independent of the production rate and scan other widths below.
+    bus, = (line for line in default.splitlines() if line.startswith("shared_bytes_per_cycle="))
+    default = default.replace(bus, "shared_bytes_per_cycle=128")
     env = {**os.environ, "GTSIM_CONFIG_DIR": str(profile.parent.parent)}
     for width, sizes, penalties, release in [(4,"128,128,128,128","3,3,3,3","4"), (8,"256,256","2,2","2")]:
         profile.write_text(default.replace("tsm_read_bytes_per_lane=4", f"tsm_read_bytes_per_lane={width}"))

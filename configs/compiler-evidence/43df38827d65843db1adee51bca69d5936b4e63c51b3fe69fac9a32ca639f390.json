@@ -1,0 +1,74 @@
+{
+  "schema": "gtsim.copy-receipt.v1",
+  "bundle_sha256": "43df38827d65843db1adee51bca69d5936b4e63c51b3fe69fac9a32ca639f390",
+  "pasm_sha256": "dee871c977f34ae52411d35bd5e7f971dfd8e6d00fbe00e834eb58dfddc21764",
+  "tilelang": "24f5bee0a0698741f8035f768dce8c32ca0f415d",
+  "target": "ppu_15",
+  "sdk": "hgcc 2.2.0-663c22",
+  "options": "-arch=ppu_15 -hgbin -O3 -lineinfo -std=c++20 --use_fast_math --keep -DPPU_DEFAULT",
+  "source_sha256": "2009f8b327114024b1bb82ff74ce196ca0780f08f44f98f8b523b426ee5e05e6",
+  "mapping": "No reviewed ordinary load groups for the converted or masked transfers.",
+  "kernels": {
+    "mhc_pre_big_fuse_tilelang_kernel": {
+      "parameters": [
+        {
+          "dtype": "float32",
+          "shape": [
+            1,
+            2048,
+            24
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            1,
+            2048
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            3
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            24
+          ]
+        },
+        {
+          "dtype": "bfloat16",
+          "shape": [
+            2048,
+            4,
+            4096
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            2048,
+            4
+          ]
+        },
+        {
+          "dtype": "float32",
+          "shape": [
+            2048,
+            16
+          ]
+        },
+        {
+          "dtype": "bfloat16",
+          "shape": [
+            2048,
+            4096
+          ]
+        }
+      ],
+      "copies": {}
+    }
+  }
+}

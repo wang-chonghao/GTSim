@@ -1,0 +1,41 @@
+{
+  "parent": "build\\mqa-attention\\adaptive\\r15\\preload_v_1",
+  "factor": "v_slots",
+  "hypothesis": "Keep independent early V ring but throttle to one column tile; test whether reduced preload contention offsets less lookahead.",
+  "control_us": 44.619847798369335,
+  "candidates": [
+    {
+      "case": "v_slots_1",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Lenovo\\python\\python.exe",
+        "C:\\Users\\Lenovo\\.codex\\worktrees\\main-relaxed-cache-limits\\GTSim-ppu\\tests\\cases\\microarchitecture\\mqa_attention\\run.py",
+        "--output",
+        "build\\mqa-attention\\adaptive\\r16\\v_slots_1",
+        "--bm",
+        "128",
+        "--bk",
+        "32",
+        "--q-slots",
+        "4",
+        "--bv",
+        "128",
+        "--out-slots",
+        "2",
+        "--ordered-pv",
+        "--kv-stream",
+        "--k-slots",
+        "4",
+        "--v-slots",
+        "1",
+        "--reduce-lanes",
+        "8",
+        "--preload-v",
+        "1"
+      ],
+      "us": 46.59193381732132,
+      "residency": 2,
+      "cube_busy": 0.22194799284011374
+    }
+  ]
+}

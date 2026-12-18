@@ -14,6 +14,8 @@ python scripts/gtsim_sdk_review.py "$OUT/fast.json" "$ASM" --bundle "$BUNDLE" --
 
 只有快速预测需求时可跳过第二行，直接回放 fast.json。对照模式先不看实测耗时。核对源码、设备源码、编译命令、架构、SDK 版本、宏、优化等级和产物。inventory 的 static_opcodes 只统计所选函数内的静态指令。pairs 给出一轮普通搬运的候选，other_loads 包含非搬运读取和无法证明的配对。它们都不是审核结论。
 
+在编写回执前按[线程私有访存校验](private-memory-audit.md)筛查每个 kernel。回放前复核派生 DSL，尤其检查动态索引的写入、重读、谓词和地址依赖。
+
 ## 2. 手写差异
 
 提取 inventory 的 receipt_draft 作为 JSON 根对象。SDK 字段故意留空。从真实记录填写 sdk 和 options.sdk，保留其余签名。逐项查 device_operations、origins、设备源码、PASM 的 .loc、循环和地址增量。不要用列表下标自动把 origin 和候选 zip 起来。核对循环次数、序言与尾声的动态实例。所有 lines 都是原 PASM 全文件 1 起算闭区间。
@@ -83,8 +85,4 @@ replacement template, including edges, bytes and masks. Check the
 generated source for the address arithmetic and active lanes separately.
 The receipt and input hash bind the scenario, not real runtime indices.
 
-### Separate indexed payloads from private address generation
-
-Check the inventory's `private_candidates` against the generated source and stack metadata. Inspect `vmem.ld.*.ga.p`, thread-indexed stores, the register holding the stack base, the actual active mask, and the counter waits between index and payload. The inventory flags static candidates and cannot exclude other private operations. A source local array may be materialized in private memory without an allocator spill. Do not count each such operation as an HBM miss.
-
-A successful indexed replay validates payload geometry and the modeled dependencies. It leaves the private route and cost open. Report those limits even if the predicted time is close. For a sensitivity run, preserve all payload operations, add explicit private traffic separately, verify the incremental bytes, and compare both variants under identical memory settings. Keep all-masked index groups separate from valid groups. A skipped payload alone does not prove the predicate's index load was skipped. Preserve all repeated zero writes to TSM. Do not transfer a full-mask estimate to a partially masked workload.
+索引回放通过只覆盖已核对的数据搬运。按[线程私有访存校验](private-memory-audit.md)分别记录索引准备与数据读取的证据，保留全无效组的谓词读和补零检查。

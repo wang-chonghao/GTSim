@@ -1,6 +1,6 @@
 ---
 name: gtsim-tile-audit
-description: 生成和审计 GTSim Tile DSL。支持 TIR 快速估时、SDK 汇编辅助的手写 DSL 校准、搬运和向量归约映射、双版本回放以及寻优候选的语义和资源复核。
+description: 生成和审计 GTSim Tile DSL。支持 TIR 快速估时、SDK 汇编辅助的手写 DSL 校准、线程私有访存、搬运和向量归约映射、双版本回放以及寻优候选的语义和资源复核。
 ---
 
 # GTSim Tile DSL 生成与校验
@@ -38,6 +38,8 @@ description: 生成和审计 GTSim Tile DSL。支持 TIR 快速估时、SDK 汇�
 ### 编译证据是实现验收的一部分
 
 涉及高精度模式、PASM 回执、普通搬运并行度，或以搬运优化解释预测误差及候选收益时，在性能回放前执行 [PASM 搬运专项校验](references/pasm-copy-audit.md)。由 agent 独立核对编译来源、TSM 落点和寄存器依赖，逐个 origin 给出结论。普通 standard 初筛仍可只用双层 IR。
+
+高精度模式逐 kernel 检查[线程私有访存](references/private-memory-audit.md)。核查私有数组、栈读写和 spill，分别验收动态读写量、地址依赖和缓存时延假设。已有两份 DSL 时也要查两版共同遗漏的访问。
 
 对修改分块、线程分工、布局、搬运路径、融合或预取的候选，执行[编译器辅助校验](references/compiler-validation.md)：
 

@@ -163,7 +163,7 @@ install(FILES scripts/gtsim_region_parameters.py scripts/gtsim_region_schema.py
   scripts/gtsim_region_profile.py scripts/gtsim_region_cost.py scripts/gtsim_region_calibration.py
   scripts/gtsim_region_overview.py scripts/gtsim_region_fills.py scripts/gtsim_sdk_refine.py
   scripts/gtsim_sdk_pairs.py scripts/gtsim_sdk_fragments.py scripts/gtsim_sdk_review.py
-  scripts/gtsim_sdk_ledger.py
+  scripts/gtsim_sdk_ledger.py scripts/gtsim_sdk_reverse.py
   scripts/gtsim_calibration_evidence.py DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES scripts/gtsim_region_tile.py scripts/gtsim_tile_bundle.py scripts/gtsim_copy_waits.py
   scripts/gtsim_accumulator_overwrite.py scripts/gtsim_matrix_pipeline.py scripts/gtsim_region_disk_cache.py DESTINATION ${CMAKE_INSTALL_BINDIR})

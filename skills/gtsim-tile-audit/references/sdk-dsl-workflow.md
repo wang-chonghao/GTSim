@@ -36,8 +36,10 @@ python scripts/gtsim_sdk_review.py "$OUT/fast.json" "$ASM" --bundle "$BUNDLE" --
 
 ```sh
 python scripts/gtsim_region.py "$BUNDLE" --inputs "$INPUTS" --kernel "$SYM" --model calibrated --profile "$PROFILE" --dsl-precision pasm --pasm-file "$ASM" --pasm-receipt "$RECEIPT" --require-pasm-coverage --validate-only --emit-region "$OUT/checked.json" --overview "$OUT/checked.md" --report "$OUT/checked.check.json"
-python scripts/gtsim_sdk_review.py "$OUT/fast.json" "$ASM" --bundle "$BUNDLE" --checked "$OUT/checked.json" --receipt "$RECEIPT" --reports "$OUT/fast.check.json" "$OUT/checked.check.json" --out "$OUT/audit.json"
+python scripts/gtsim_sdk_review.py "$OUT/fast.json" "$ASM" --inputs "$INPUTS" --bundle "$BUNDLE" --checked "$OUT/checked.json" --reverse --receipt "$RECEIPT" --reports "$OUT/fast.check.json" "$OUT/checked.check.json" --out "$OUT/audit.json"
 ```
+
+从 audit.json 提取 `reverse.plan_draft`，按[反向覆盖说明](reverse-coverage.md)逐组填写、绑定最终 DSL 并执行强制检查。首次输出是清单。高精度结论要求反向覆盖和原有专项检查同时通过。手写派生版本单独重查。
 
 核对 comparison 中的差异、额外依赖和每个模板的汇编范围。对照报告绑定 DSL 哈希，直接改 JSON 后旧报告失效。只支持同一分块、同一地址集合的具体 region 对照。动态索引改变有效地址集合、参数化 family、手写整图或跨实现时，另按 L0–L6 做独立地址回放和边界审计，不绕过失败并宣称工具通过。
 

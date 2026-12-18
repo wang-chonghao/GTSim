@@ -60,7 +60,8 @@ def inventory(dsl, asm):
     items = scan(lines,first,last)
     items["private_candidates"] = private_access_candidates(lines,first,last)
     origins = defaultdict(list)
-    for phase in dsl['phases']:
+    family = dsl.get('schema') == 'gtsim.region.family.v1'
+    for phase in ([] if family else dsl['phases']):
         for r in phase['regions']:
             origin = a['region_origins'].get(r['id'])
             if origin:
@@ -69,7 +70,7 @@ def inventory(dsl, asm):
     return dict(kernel=kernel, bundle_sha256=binding['bundle_sha256'], pasm_sha256=sha(asm),
                 scope='static candidates only; no inferred binding, branch or loop frequency',
                 lines=[first,last],copies=binding['origins'], origins=dict(origins),
-                device_operations=a['implementation']['operations'],**items)
+                device_operations=[] if family else a['implementation']['operations'],**items)
 
 
 def footprint(t):
@@ -173,6 +174,10 @@ def main():
     parser.add_argument('--reports',type=Path,nargs=2,metavar=('STANDARD','PASM'))
     parser.add_argument('--receipt',type=Path)
     parser.add_argument('--inputs',type=Path,help='exact Tile inputs used for indexed PASM replay')
+    parser.add_argument('--reverse', action='store_true', help='inventory PASM and unclaimed DSL work')
+    parser.add_argument('--reverse-plan', type=Path, help='reviewed PASM coverage plan for checked or standard')
+    parser.add_argument('--require-reverse-coverage', action='store_true',
+                        help='write the audit, then exit 2 on incomplete coverage')
     parser.add_argument('--out',type=Path,required=True)
     args = parser.parse_args()
     if not (bool(args.checked)==bool(args.reports)==bool(args.receipt)):
@@ -207,9 +212,22 @@ def main():
             report['comparison'] = compare(base,candidate,*reports,inputs=args.inputs)
             report['comparison']['hashes'] = {k:sha(data(p)) for k,p in
                 [('standard',args.standard),('checked',args.checked),('receipt',args.receipt)]}
+        if args.reverse or args.reverse_plan or args.require_reverse_coverage:
+            from gtsim_sdk_reverse import audit
+            target = args.checked or args.standard
+            plan = load(args.reverse_plan) if args.reverse_plan else None
+            report['reverse'] = audit(candidate if args.checked else base, asm, report,
+                                      sha(data(target)), plan, sha(data(args.inputs)) if args.inputs else None)
+            if args.reverse_plan:
+                report['reverse']['plan_sha256'] = sha(data(args.reverse_plan))
         with args.out.open('x',encoding='utf8') as out:
             json.dump(report,out,ensure_ascii=False,indent=2)
             out.write('\n')
+        if 'reverse' in report:
+            print('Reverse coverage:', report['reverse']['status'], args.out)
+            if args.require_reverse_coverage and report['reverse']['blockers']:
+                parser.exit(2, 'Unresolved PASM coverage. See reverse.blockers in the audit.\n')
+            return
         print('Reviewed structural delta' if args.checked else 'Static candidates only',args.out)
     except (OSError,ValueError,KeyError,TypeError) as exc:
         parser.exit(1,f'SDK review failed: {exc}\n')
